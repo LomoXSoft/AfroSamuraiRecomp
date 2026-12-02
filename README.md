@@ -598,8 +598,9 @@ update then downloads them again and builds everything. The setup step is the
 zip's `prepare.bat`, which runs `tools\install.ps1 -Prepare`. It also works by
 hand: `prepare.bat --game="D:\Afro Samurai (Europe).iso" --accept-msvc-license`.
 
-On Linux and the Steam Deck the launcher would run the build through Proton,
-which does not work yet: install with [`install.sh`](#linux-and-steamos-proton).
+On Linux and the Steam Deck the launcher would run the build through Proton.
+That is not supported yet (not tried): the step stops and points to
+[`install.sh`](#linux-and-steamos-proton), which installs the game for Proton.
 
 An installation made with the setup works too: in RecompLauncher, Settings → Developers →
 Developer tools, then **Add a build** and pick its `game` folder. The setup puts a

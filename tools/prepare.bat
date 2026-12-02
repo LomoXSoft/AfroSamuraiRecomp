@@ -10,6 +10,6 @@ if not errorlevel 1 goto wine
 powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%~dp0src\tools\prepare.ps1" %*
 exit /b %errorlevel%
 :wine
-echo On Linux and the Steam Deck the game cannot be built through Proton yet.
+echo Building through Proton (Linux, Steam Deck) is not supported yet.
 echo Install it with install.sh instead: https://github.com/LomoXSoft/AfroSamuraiRecomp#linux-and-steamos-proton
 exit /b 1
