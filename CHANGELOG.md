@@ -2,6 +2,27 @@
 
 Newest first. Versions are in `app/VERSION`.
 
+## 0.3.13 – RecompLauncher builds the game itself
+- RecompLauncher no longer runs setup programs (issue #8). Each release now
+  also has `AfroSamuraiRecomp-v<version>-Windows-x64.zip` (built by
+  `tools/make_launcher_zip.py`): the source under `src\`, `prepare.bat` and a
+  `recomplauncher.json` with a setup step. The launcher asks for the disc (an
+  `.iso` or an extracted folder, checked by the Xbox 360 title ID `4E4D07D8`),
+  shows the Microsoft license as a tick, and runs `prepare.bat` in the game's
+  folder with no window.
+- `tools/install.ps1 -Prepare` (through `tools/prepare.ps1`) is that step: the
+  given folder is the install itself, progress comes as
+  `progress <0..1> <text>` lines, a wrong disc as `wrong-input game <reason>`
+  with the reason as the last line, and a run for an already built version and
+  copy prints `progress 1 Already built`. A different copy is extracted again.
+  The build tools stay by default so an update only compiles what changed; an
+  option deletes them. `afro_language.cfg` and the manifest are left to the
+  launcher.
+- Under Wine/Proton `prepare.bat` stops with a pointer to `install.sh`.
+- Every installer: a disc whose `default.xex` is not the Europe or USA one no
+  longer stays extracted in `gamedata\`, where it made every later run fail the
+  same way whatever disc was chosen.
+
 ## 0.3.12 – Installs work again, prologue fight fix
 - Fresh installs failed with a 404 at the ReXGlue SDK step on Windows and
   Linux: ReXGlue keeps only its last ten nightly builds and deleted

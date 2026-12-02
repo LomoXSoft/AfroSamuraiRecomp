@@ -1,0 +1,215 @@
+#!/usr/bin/env python3
+"""RecompLauncher release zip (tools/make_launcher_zip.py) and its setup step.
+
+No game files, network or launcher needed.
+
+- The zip's recomplauncher.json is the repo's manifest plus: the disc as the
+  input "game" (Xbox 360 title ID 4E4D07D8, an .iso or a folder), a setup step
+  that runs prepare.bat with the copy as ONE argument (keeps_copy drops it on
+  rebuilds), the files install.ps1 checks as "done", and the Microsoft license
+  as a required tick that only passes --accept-msvc-license.
+- prepare.bat forwards its arguments untouched, stops under Wine/Proton with a
+  pointer to install.sh, and has no ( ) blocks (disc paths have brackets).
+- prepare.ps1 turns each launcher argument into the install.ps1 option it
+  means (checked against a stub install.ps1, on Windows).
+- install.ps1 -Prepare prints "progress" with a dot whatever the culture,
+  "wrong-input game", and writes its "built" stamp only at the very end.
+- A zip built from HEAD has the manifest and prepare.bat on top, the source
+  under src/, and no programs or disc files.
+"""
+import importlib.util
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import zipfile
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+TOOLS = ROOT / "tools"
+
+
+def fail(msg):
+    print("FAIL:", msg, file=sys.stderr)
+    raise SystemExit(1)
+
+
+def load(name):
+    spec = importlib.util.spec_from_file_location(name, TOOLS / f"{name}.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def check_manifest():
+    mlz = load("make_launcher_zip")
+    base = json.loads((TOOLS / "recomplauncher.json").read_text(encoding="utf-8"))
+    m = mlz.launcher_manifest(base)
+    for key, value in base.items():
+        if key != "folders" and m.get(key) != value:
+            fail(f"the zip manifest changed the repo's {key!r}")
+    inputs = m.get("inputs") or []
+    if len(inputs) != 1 or inputs[0].get("id") != "game":
+        fail("the zip manifest needs exactly one input, id game")
+    game = inputs[0]
+    if game.get("check", {}).get("ids") != ["4E4D07D8"]:
+        fail("the disc input must check the Xbox 360 title ID 4E4D07D8")
+    types = sorted(f.get("type") for f in game.get("formats", []))
+    if types != ["file", "folder"]:
+        fail("the disc input must take an .iso file or an extracted folder")
+    prep = m.get("prepare") or {}
+    if prep.get("program") != ["prepare.bat"]:
+        fail("prepare.program must be prepare.bat at the top of the zip")
+    with_copy = [a for a in prep.get("args", []) if "{input:game}" in a]
+    if with_copy != ["--game={input:game}"]:
+        fail("the copy must be one argument --game={input:game} (keeps_copy drops it on rebuilds)")
+    if prep.get("keeps_copy") is not True:
+        fail("prepare.keeps_copy must be true: gamedata\\ stays in the game's folder")
+    install = (TOOLS / "install.ps1").read_text(encoding="utf-8")
+    want = {"{install}/game/" + n for n in ("afrorecomp.exe", "rexruntime.dll", "rexgpu-xenos.dll")}
+    if set(prep.get("done", [])) != want:
+        fail("prepare.done must list the three files install.ps1 checks in game\\")
+    opts = {o["id"]: o for o in prep.get("options", [])}
+    msvc = opts.get("msvc")
+    if not msvc or msvc.get("required") is not True or msvc.get("args") != ["--accept-msvc-license"]:
+        fail("the Microsoft license must be a required option passing only --accept-msvc-license")
+    lic = msvc.get("license") or {}
+    if not lic.get("name") or not str(lic.get("url", "")).startswith("https://"):
+        fail("the Microsoft option needs a license with a name and an https url (ticking it is the player accepting)")
+    if "LinkId=2327714" not in install or "LinkId=2327714" not in lic["url"]:
+        fail("the license link must be the one install.ps1 shows")
+    dele = opts.get("delete_build_files")
+    if not dele or dele.get("default") is not False or dele.get("args") != ["--delete-build-files"]:
+        fail("deleting the build tools must be an option that starts off")
+    if m.get("folders", {}).get("game") != [{"path": "{install}/game"}]:
+        fail("folders.game must be {install}/game")
+    if m.get("start", {}).get("program", [None])[0] != "game/afrorecomp.exe":
+        fail("start.program must run the built game/afrorecomp.exe")
+
+
+def check_bat():
+    raw = (TOOLS / "prepare.bat").read_bytes()
+    text = raw.decode("ascii")
+    lines = [l.strip() for l in text.splitlines()]
+    code = [l for l in lines if l and not l.lower().startswith(("rem", "@echo", "echo "))]
+    for l in code:
+        if "(" in l or ")" in l:
+            fail(f"prepare.bat must have no ( ) blocks: {l}")
+    run = [l for l in code if l.lower().startswith("powershell")]
+    if len(run) != 1 or not run[0].endswith('-File "%~dp0src\\tools\\prepare.ps1" %*'):
+        fail("prepare.bat must run src\\tools\\prepare.ps1 with %* forwarded untouched")
+    if "-ExecutionPolicy Bypass" not in run[0] or "-NonInteractive" not in run[0]:
+        fail("prepare.bat must run PowerShell non-interactive with the policy bypassed for itself")
+    if not any("Software\\Wine" in l for l in code) or "goto wine" not in text or ":wine" not in text:
+        fail("prepare.bat must stop under Wine/Proton before PowerShell")
+    if "install.sh" not in text:
+        fail("prepare.bat must point Linux players to install.sh")
+    if not any(l.lower() == "exit /b %errorlevel%" for l in code):
+        fail("prepare.bat must return PowerShell's exit code")
+
+
+def check_prepare_args():
+    if os.name != "nt" or not shutil.which("powershell"):
+        print("skip: prepare.ps1 argument test needs Windows PowerShell")
+        return
+    tmp = pathlib.Path(tempfile.mkdtemp())
+    try:
+        tools = tmp / "game dir" / "src" / "tools"
+        tools.mkdir(parents=True)
+        shutil.copy(TOOLS / "prepare.ps1", tools / "prepare.ps1")
+        (tools / "install.ps1").write_text(
+            "param([switch]$Prepare,[string]$InstallDir,[string]$LocalTree,[string]$Language,[string]$Iso,"
+            "[string]$GameDataDir,[switch]$AcceptMsvcLicense,[switch]$CleanupAfterInstall,[switch]$KeepBuildFiles)\n"
+            "[Console]::Out.WriteLine(\"P=$Prepare D=$InstallDir T=$LocalTree L=$Language I=$Iso G=$GameDataDir "
+            "A=$AcceptMsvcLicense C=$CleanupAfterInstall K=$KeepBuildFiles\")\nexit 7\n", encoding="ascii")
+        disc = tmp / "Afro Samurai (Europe) (En,Fr,Es,It).iso"
+        disc.write_bytes(b"x")
+        folder = tmp / "extracted, folder"
+        folder.mkdir()
+
+        def run(*a):
+            r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                                "-File", str(tools / "prepare.ps1"), *a],
+                               capture_output=True, text=True, stdin=subprocess.DEVNULL)
+            return r.returncode, r.stdout.strip()
+
+        src = str(tmp / "game dir" / "src")
+        code, out = run(f"--dir={tmp / 'x y'}", f"--game={disc}", "--accept-msvc-license")
+        if code != 7 or out != f"P=True D={tmp / 'x y'} T={src} L=en I={disc} G= A=True C=False K=True":
+            fail(f"prepare.ps1 with an .iso: exit {code}, {out}")
+        code, out = run(f"--game={folder}", "--delete-build-files")
+        if code != 7 or out != f"P=True D={tmp / 'game dir'} T={src} L=en I= G={folder} A=False C=True K=False":
+            fail(f"prepare.ps1 with a folder and no --dir: exit {code}, {out}")
+        code, out = run("--no-such-flag")
+        if code != 2 or "Unknown argument" not in out:
+            fail(f"prepare.ps1 must refuse an unknown argument: exit {code}, {out}")
+    finally:
+        shutil.rmtree(tmp)
+
+
+def check_install_prepare():
+    text = (TOOLS / "install.ps1").read_text(encoding="utf-8")
+    if "[switch]$Prepare" not in text:
+        fail("install.ps1 has no -Prepare")
+    if "InvariantCulture, 'progress {0:0.00} {1}'" not in text:
+        fail("progress lines must use InvariantCulture (0.25, not 0,25)")
+    if 'Say "wrong-input game $($script:WrongInput)"' not in text:
+        fail("install.ps1 -Prepare must report a wrong disc as wrong-input game")
+    if "'Already built'" not in text:
+        fail("install.ps1 -Prepare must print progress 1 Already built when nothing changed")
+    end = text.index("Write-KeyFile $PREP_STAMP")
+    if end < text.index("(T 'cl_kept' $gb)"):
+        fail("the built stamp must be written after the cleanup, at the very end")
+    if text.index("Remove-Item -LiteralPath $PREP_STAMP") > text.index("Step 'git'"):
+        fail("the built stamp must be removed before the build starts")
+
+
+def check_zip():
+    if not shutil.which("git") or not (ROOT / ".git").exists():
+        print("skip: building the zip needs a git checkout")
+        return
+    tmp = pathlib.Path(tempfile.mkdtemp())
+    try:
+        r = subprocess.run([sys.executable, str(TOOLS / "make_launcher_zip.py"), "--ref", "HEAD", "--out", str(tmp)],
+                           capture_output=True, text=True)
+        if r.returncode:
+            fail("make_launcher_zip.py: " + r.stderr.strip())
+        zips = list(tmp.glob("*.zip"))
+        version = subprocess.run(["git", "-C", str(ROOT), "show", "HEAD:app/VERSION"],
+                                 capture_output=True, text=True).stdout.strip()
+        if [z.name for z in zips] != [f"AfroSamuraiRecomp-v{version}-Windows-x64.zip"]:
+            fail(f"zip name: {[z.name for z in zips]}")
+        with zipfile.ZipFile(zips[0]) as z:
+            names = z.namelist()
+            top = {n.split("/")[0] for n in names}
+            if top != {"recomplauncher.json", "prepare.bat", "src"}:
+                fail(f"zip top level: {sorted(top)}")
+            for need in ("src/tools/prepare.ps1", "src/tools/install.ps1", "src/app/VERSION", "src/tools/build_win.bat"):
+                if need not in names:
+                    fail(f"zip lacks {need}")
+            for n in names:
+                if re.search(r"\.(exe|dll|iso|xex|bin)$", n, re.I):
+                    fail(f"zip holds a program or disc file: {n}")
+            if b"\r\n" not in z.read("prepare.bat"):
+                fail("prepare.bat in the zip needs CRLF line endings")
+            m = json.loads(z.read("recomplauncher.json"))
+            if m.get("prepare", {}).get("program") != ["prepare.bat"]:
+                fail("the zip's recomplauncher.json has no setup step")
+    finally:
+        shutil.rmtree(tmp)
+
+
+def main():
+    check_manifest()
+    check_bat()
+    check_prepare_args()
+    check_install_prepare()
+    check_zip()
+    print("ok: RecompLauncher zip and setup step")
+
+
+if __name__ == "__main__":
+    main()
