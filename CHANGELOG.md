@@ -29,8 +29,8 @@ Newest first. Versions are in `app/VERSION`.
   and the rest) now reach the game. The launcher writes `afro_language.cfg`
   as `key = value`, and the game only read `key=value`, so in a game folder
   the launcher made (the 0.3.13 zip) every launcher setting was ignored.
-  Installs made with the setup were not affected (their file was written by
-  the installer as `key=value`).
+  Settings chosen in the game's own launcher window or the F1 menu were not
+  affected.
 
 ## 0.3.13 – RecompLauncher builds the game itself
 - RecompLauncher no longer runs setup programs (issue #8). Each release now
