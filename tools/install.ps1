@@ -971,7 +971,11 @@ try {
     }
     $copyId = Get-CopyId
     $gameFiles = @('afrorecomp.exe', 'rexruntime.dll', 'rexgpu-xenos.dll') | Where-Object { -not (Test-Path -LiteralPath (Join-Path $Root "game\$_")) }
-    $buildLeft = @('tools', 'downloads', 'rexglue-sdk', 'sdk', 'afrorecomp') | Where-Object { Test-Path -LiteralPath (Join-Path $Root $_) }
+    # tools\ and downloads\ were just made (empty) above: only content counts.
+    $buildLeft = @(@('tools', 'downloads', 'rexglue-sdk', 'sdk', 'afrorecomp') | Where-Object {
+      $d = Join-Path $Root $_
+      (Test-Path -LiteralPath $d) -and @(Get-ChildItem -LiteralPath $d -Force -ErrorAction SilentlyContinue | Select-Object -First 1).Count -gt 0
+    })
     $last = Read-KeyFile $PREP_STAMP
     # The launcher runs this step after every release and whenever the copy or
     # an option changes. Nothing to do when this version was already built from
