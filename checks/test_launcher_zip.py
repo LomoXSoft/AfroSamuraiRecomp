@@ -172,6 +172,14 @@ def check_install_prepare():
         fail("build files left must be folders with content, not the empty ones made at start")
     if text.index("$buildLeft = ") < text.index("New-Item -ItemType Directory -Force -Path $TOOLS, $DLDIR, $STAMPS"):
         fail("expected the empty tool folders to be made before the Already built check (update this check)")
+    # A moved or renamed folder: CMake refuses build folders made at the old
+    # path, so both are cleared before the game and GPU plugin builds.
+    for out in (r"Clear-MovedBuild $appOut (Join-Path $appOut 'build\win-amd64-release')",
+                r"Clear-MovedBuild (Join-Path $Root 'rexglue-sdk\out') (Join-Path $Root 'rexglue-sdk\out\build\win-amd64')"):
+        if out not in text or text.index(out) > text.index("Step 'build-app'"):
+            fail("a moved install must clear build folders made at another path before building: " + out)
+    if "CMAKE_CACHEFILE_DIR:INTERNAL=" not in text:
+        fail("Clear-MovedBuild must compare CMakeCache.txt's CMAKE_CACHEFILE_DIR")
 
 
 def check_zip():

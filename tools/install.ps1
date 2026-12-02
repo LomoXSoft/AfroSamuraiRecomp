@@ -744,6 +744,19 @@ function Sync-SourceTree([string]$src, [string]$dest, [string[]]$keep) {
   }
   return $r
 }
+function Clear-MovedBuild([string]$outDir, [string]$buildDir, [string]$what) {
+  # CMakeCache.txt names the folder it was made in (CMAKE_CACHEFILE_DIR).
+  $cache = Join-Path $buildDir 'CMakeCache.txt'
+  if (-not (Test-Path -LiteralPath $cache)) { return }
+  $line = Select-String -LiteralPath $cache -Pattern '^CMAKE_CACHEFILE_DIR:INTERNAL=(.*)$' | Select-Object -First 1
+  if (-not $line) { return }
+  $was = $line.Matches[0].Groups[1].Value.Trim().Replace('/', '\').TrimEnd('\')
+  $now = [IO.Path]::GetFullPath($buildDir).TrimEnd('\')
+  if (-not [string]::Equals($was, $now, [StringComparison]::OrdinalIgnoreCase)) {
+    Say "    the $what build folder was made in $was (folder moved or renamed): cleared, full compile"
+    Remove-Item -LiteralPath $outDir -Recurse -Force
+  }
+}
 function Get-BuildToolKey {
   # What the compiled objects in app\out depend on beyond their sources.
   # CMake does not notice a different compiler at the same path.
@@ -1351,6 +1364,10 @@ try {
   # app\out is kept from the previous build, so Ninja compiles only what
   # changed. A different compiler or Windows SDK starts it from scratch.
   $appOut = Join-Path $REPO 'app\out'
+  # A folder that was moved or renamed: CMake refuses a build folder made at
+  # another path, so that build starts from scratch (once).
+  Clear-MovedBuild $appOut (Join-Path $appOut 'build\win-amd64-release') 'game'
+  Clear-MovedBuild (Join-Path $Root 'rexglue-sdk\out') (Join-Path $Root 'rexglue-sdk\out\build\win-amd64') 'GPU plugin'
   $toolKeyFile = Join-Path $STAMPS 'build-tools.key'
   $toolKey = Get-BuildToolKey
   $oldToolKey = if (Test-Path -LiteralPath $toolKeyFile) { (Get-Content -LiteralPath $toolKeyFile -Raw).Trim() } else { '' }
