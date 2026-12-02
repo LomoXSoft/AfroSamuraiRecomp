@@ -5,6 +5,7 @@
 #pragma once
 
 #include <array>
+#include <cstdio>
 #include <filesystem>
 #include <system_error>
 
@@ -106,7 +107,11 @@ class AfrorecompApp : public rex::ReXApp {
     if (!launcher.empty()) {
       if (rex::cvar::GetFlagByName("user_data_root").empty()) paths.user_data_root = launcher;
       if (rex::cvar::GetFlagByName("cache_root").empty()) paths.cache_root = launcher / "cache";
-      REXLOG_INFO("RecompLauncher data folder: {}", rex::path_to_utf8(launcher));
+      // stderr like the other [afro] lines: the log file is not open yet here.
+      std::fprintf(stderr, "[afro] RecompLauncher data folder: saves %s, cache %s
+",
+                   rex::path_to_utf8(paths.user_data_root).c_str(),
+                   rex::path_to_utf8(paths.cache_root).c_str());
     }
   }
   void OnConfigureLogging(rex::LogConfig& config) override {

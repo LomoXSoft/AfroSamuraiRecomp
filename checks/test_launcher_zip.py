@@ -100,8 +100,8 @@ def check_data_places(m):
         if bad in text:
             fail(f"the manifest must not name {bad}: everything the game makes is in {{data}}")
     saves = m.get("saves") or []
-    if saves != ["{data}/B13EBABEBABEBABE", "{data}/achievements"]:
-        fail("saves must be {data}/B13EBABEBABEBABE (profile 0xB13EBABEBABEBABE) and {data}/achievements, in that order")
+    if saves != ["{data}/B13EBABEBABEBABE/4E4D07D8", "{data}/achievements"]:
+        fail("saves must be {data}/B13EBABEBABEBABE/4E4D07D8 (profile 0xB13EBABEBABEBABE, the old entry's level) and {data}/achievements, in that order")
     for s in saves:
         if "*" in s.rsplit("/", 1)[0]:
             fail(f"a * may only be in the last part of a saves path: {s}")

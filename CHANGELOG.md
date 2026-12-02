@@ -14,7 +14,7 @@ Newest first. Versions are in `app/VERSION`.
   copy `Documents\afrorecomp\B13EBABEBABEBABE` and
   `Documents\afrorecomp\achievements` into `<game folder>\recompdata`.
 - `recomplauncher.json` follows the launcher's rules (issue #8): saves
-  `{data}/B13EBABEBABEBABE` and `{data}/achievements` (no `*` in the middle of
+  `{data}/B13EBABEBABEBABE/4E4D07D8` and `{data}/achievements` (no `*` in the middle of
   a path, which the launcher never backed up), settings file
   `{data}/afro_language.cfg`, saves folder `{data}` (the shader cache button
   clears `{data}/cache`), logs `{install}`. No `{documents}`, no `{install}/..`,
