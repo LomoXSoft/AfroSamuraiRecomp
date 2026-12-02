@@ -165,6 +165,13 @@ def check_install_prepare():
         fail("the built stamp must be written after the cleanup, at the very end")
     if text.index("Remove-Item -LiteralPath $PREP_STAMP") > text.index("Step 'git'"):
         fail("the built stamp must be removed before the build starts")
+    # tools\ and downloads\ are created empty before the "Already built" check:
+    # counted as build files left, the delete option rebuilt on every run.
+    left = re.search(r"\$buildLeft = @\(@\(([^)]*)\) \| Where-Object \{(.*?)\n    \}\)", text, re.S)
+    if not left or "Get-ChildItem" not in left.group(2) or "-gt 0" not in left.group(2):
+        fail("build files left must be folders with content, not the empty ones made at start")
+    if text.index("$buildLeft = ") < text.index("New-Item -ItemType Directory -Force -Path $TOOLS, $DLDIR, $STAMPS"):
+        fail("expected the empty tool folders to be made before the Already built check (update this check)")
 
 
 def check_zip():
