@@ -19,12 +19,19 @@ Newest first. Versions are in `app/VERSION`.
   option deletes them. `afro_language.cfg` and the manifest are left to the
   launcher.
 - Under Wine/Proton `prepare.bat` stops with a pointer to `install.sh`.
-- Every installer: a disc whose `default.xex` is not the Europe or USA one no
+- In a game folder whose path has non-ASCII letters the step stops at once
+  with the reason: ReXGlue's codegen cannot open its manifest there (the setup
+  already warned when such a folder was picked). The step writes UTF-8, so
+  names with accents reach the launcher intact.
+- Windows installers: a disc whose `default.xex` is not the Europe or USA one no
   longer stays extracted in `gamedata\`, where it made every later run fail the
   same way whatever disc was chosen.
-- Every installer: an install folder that was moved or renamed builds again.
+- Windows installers: an install folder that was moved or renamed builds again.
   CMake refused the build folders made at the old path (`CMAKE_CACHEFILE_DIR`);
   those are now cleared and compiled once from scratch.
+- Windows installers: with the build tools, the ReXGlue SDK and its source
+  already in place (an update, or a retry), 6 GB free is enough instead of
+  20 GB. Before, every update asked for 20 GB.
 
 ## 0.3.12 – Installs work again, prologue fight fix
 - Fresh installs failed with a 404 at the ReXGlue SDK step on Windows and

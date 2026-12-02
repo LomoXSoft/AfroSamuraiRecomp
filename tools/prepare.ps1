@@ -20,6 +20,9 @@ Arguments, as the zip's recomplauncher.json passes them:
 Not needed outside RecompLauncher: use afrosetup-v<version>.exe or install.bat.
 #>
 $ErrorActionPreference = 'Stop'
+# The launcher reads the output as UTF-8; Windows PowerShell would write the
+# OEM code page, so a disc or folder name with accents would come out garbled.
+try { [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false } catch { }
 $dir = ''
 $game = ''
 $accept = $false

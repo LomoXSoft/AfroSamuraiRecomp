@@ -178,8 +178,18 @@ def check_install_prepare():
                 r"Clear-MovedBuild (Join-Path $Root 'rexglue-sdk\out') (Join-Path $Root 'rexglue-sdk\out\build\win-amd64')"):
         if out not in text or text.index(out) > text.index("Step 'build-app'"):
             fail("a moved install must clear build folders made at another path before building: " + out)
-    if "CMAKE_CACHEFILE_DIR:INTERNAL=" not in text:
-        fail("Clear-MovedBuild must compare CMakeCache.txt's CMAKE_CACHEFILE_DIR")
+    if "CMAKE_CACHEFILE_DIR:INTERNAL=" not in text or "-Encoding UTF8 -Pattern '^CMAKE_CACHEFILE_DIR" not in text:
+        fail("Clear-MovedBuild must read CMakeCache.txt's CMAKE_CACHEFILE_DIR as UTF-8")
+    # ReXGlue's codegen cannot open its manifest under a non-ASCII path: say so
+    # before anything is downloaded, after the Already built exit.
+    ascii_stop = text.find(r"if ($Root -match '[^\x20-\x7E]') {")
+    if ascii_stop < 0 or not (text.index("'Already built'") < ascii_stop < text.index("Step 'git'")):
+        fail("install.ps1 -Prepare must stop early in a folder with non-ASCII letters")
+    if "$REBUILD_NEED_GB" not in text or "$needGb = if ($haveTools)" not in text:
+        fail("an update with the build tools kept must not ask for the full 20 GB")
+    prep = (TOOLS / "prepare.ps1").read_text(encoding="utf-8")
+    if "[Console]::OutputEncoding = New-Object Text.UTF8Encoding $false" not in prep:
+        fail("prepare.ps1 must write UTF-8 without BOM (the launcher reads UTF-8)")
 
 
 def check_zip():

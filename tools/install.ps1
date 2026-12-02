@@ -66,6 +66,7 @@ $ISO_SHA1 = '29394DB1854DFC59C767D768C8D35E0A08ACB73D'
 # Graphical setup for the private 0.3.13 tree passes -LocalTree and checks this.
 $LOCAL_TREE_VERSION = '0.3.13'
 $NEED_GB = 20
+$REBUILD_NEED_GB = 6
 # Pinned downloads (official sources) with SHA-256.
 $DL = @{
   mingit = @{ url = 'https://github.com/git-for-windows/git/releases/download/v2.56.0.windows.4/MinGit-2.56.0.4-64-bit.zip'; sha = 'e3bf78351fe777fba47ddee5950082f8a98bb0f02604fdc7ba3ee2cb68ffa877'; file = 'MinGit-2.56.0.4-64-bit.zip' }
@@ -745,10 +746,12 @@ function Sync-SourceTree([string]$src, [string]$dest, [string[]]$keep) {
   return $r
 }
 function Clear-MovedBuild([string]$outDir, [string]$buildDir, [string]$what) {
-  # CMakeCache.txt names the folder it was made in (CMAKE_CACHEFILE_DIR).
+  # CMakeCache.txt names the folder it was made in (CMAKE_CACHEFILE_DIR), in
+  # UTF-8. Only install-made folders: a developer's own checkout is left alone.
+  if ($REPO -eq $here2) { return }
   $cache = Join-Path $buildDir 'CMakeCache.txt'
   if (-not (Test-Path -LiteralPath $cache)) { return }
-  $line = Select-String -LiteralPath $cache -Pattern '^CMAKE_CACHEFILE_DIR:INTERNAL=(.*)$' | Select-Object -First 1
+  $line = Select-String -LiteralPath $cache -Encoding UTF8 -Pattern '^CMAKE_CACHEFILE_DIR:INTERNAL=(.*)$' | Select-Object -First 1
   if (-not $line) { return }
   $was = $line.Matches[0].Groups[1].Value.Trim().Replace('/', '\').TrimEnd('\')
   $now = [IO.Path]::GetFullPath($buildDir).TrimEnd('\')
@@ -999,6 +1002,12 @@ try {
       Say-LauncherProgress 1 'Already built'
       exit 0
     }
+    # ReXGlue's codegen cannot open its manifest under such a path (it fails with
+    # "no [project] section"). The setup warns when the folder is picked; here
+    # the launcher picked it, so stop before anything is downloaded.
+    if ($Root -match '[^\x20-\x7E]') {
+      throw "The game's folder has letters the build tools cannot handle (accents or other non-English letters): $Root. Install it in a folder whose path has only plain English letters, digits and spaces."
+    }
     # Written again only when this run has finished, so a build cut short never looks done.
     Remove-Item -LiteralPath $PREP_STAMP -Force -ErrorAction SilentlyContinue
     # A copy other than the one gamedata\ came from (or none recorded yet): its
@@ -1064,7 +1073,12 @@ try {
   if (-not [Environment]::Is64BitOperatingSystem) { throw (T 'need64') }
   $free = (Get-PSDrive -Name ($Root.Substring(0, 1))).Free / 1GB
   Say (T 'free' $Root.Substring(0, 2) $free)
-  if (-not (Done 'build') -and $free -lt $NEED_GB) { throw (T 'nospace' $NEED_GB $free) }
+  # The 20 GB are mostly the tools. With them, the ReXGlue SDK and its source
+  # already here (an update, or a retry after a failed one), a rebuild needs
+  # the extracted game again at most (3.3 GB) plus the build folders (< 1 GB).
+  $haveTools = @('git', 'cmake', 'ninja', 'python', 'llvm', 'msvc', 'sdk', 'rexglue-src' | Where-Object { -not (Done $_) }).Count -eq 0
+  $needGb = if ($haveTools) { $REBUILD_NEED_GB } else { $NEED_GB }
+  if (-not (Done 'build') -and $free -lt $needGb) { throw (T 'nospace' $needGb $free) }
   $gpus = @(Get-CimInstance Win32_VideoController | Where-Object { $_.Name -notmatch 'Basic|Remote|Virtual|Parsec|Meta' })
   if ($gpus.Count -eq 0) { Say (T 'nogpu') Yellow }
   else { $gpus | ForEach-Object { Say (T 'gpu' $_.Name $_.DriverVersion) } ; Say (T 'gpu_need') }

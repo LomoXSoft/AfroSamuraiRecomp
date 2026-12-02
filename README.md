@@ -229,7 +229,7 @@ console installer, pass `-Ref v0.3.13`.
 
 What the installer does (`tools/install.ps1`, run with the PowerShell execution
 policy bypassed for that process only):
-- Checks free disk space (about 20 GB) and lists your GPU (Direct3D 12 needed).
+- Checks free disk space (about 20 GB; 6 GB for an update that kept the build tools) and lists your GPU (Direct3D 12 needed).
 - Verifies the ISO SHA-1 (Europe: `29394DB1854DFC59C767D768C8D35E0A08ACB73D`) and warns if it does not match,
   then checks that the extracted `default.xex` is from the Europe or USA disc.
 - Downloads a **portable** toolchain into `<root>\tools`, only from official
@@ -588,7 +588,8 @@ from your disc, with no setup program and no folder picker.
    them from Microsoft into the game's folder, as the setup does. Nothing is
    installed in Windows.
 3. The build runs with a progress bar: 20 to 60 minutes the first time, about
-   20 GB free needed.
+   20 GB free needed. The game's folder must have a path with plain English
+   letters only (no accents): the build tools cannot handle others.
 
 The extracted game stays in the game's folder (`gamedata`), so the disc is not
 asked for again. After each update of the game the launcher builds it again.
