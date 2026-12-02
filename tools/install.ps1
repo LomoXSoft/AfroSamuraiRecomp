@@ -984,8 +984,10 @@ try {
     }
     # Written again only when this run has finished, so a build cut short never looks done.
     Remove-Item -LiteralPath $PREP_STAMP -Force -ErrorAction SilentlyContinue
-    if ($copyId -and (Test-Path -LiteralPath (Join-Path $Root 'gamedata')) -and (Read-KeyFile $COPY_STAMP)['copy'] -ne $copyId) {
-      Say '    another copy of the game was chosen: its files are extracted again'
+    # A copy other than the one gamedata\ came from (or none recorded yet): its
+    # files and the disc checks of an earlier run do not count for it.
+    if ($copyId -and (Read-KeyFile $COPY_STAMP)['copy'] -ne $copyId) {
+      if (Test-Path -LiteralPath (Join-Path $Root 'gamedata')) { Say '    another copy of the game was chosen: its files are extracted again' }
       Clear-GameData
     }
     if (-not $copyId -and -not (Test-Path -LiteralPath (Join-Path $Root 'gamedata\default.xex'))) {
