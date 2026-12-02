@@ -25,6 +25,12 @@ Newest first. Versions are in `app/VERSION`.
   is `afrorecomp-linux-src-v<version>.tar.gz`. Setups from older releases keep
   downloading their own `afrosetup-v<version>-files.bin`.
 - The launcher's setup step prints `recompdata` as the saves folder.
+- The settings RecompLauncher shows (display, frame rate, resolution, language
+  and the rest) now reach the game. The launcher writes `afro_language.cfg`
+  as `key = value`, and the game only read `key=value`, so in a game folder
+  the launcher made (the 0.3.13 zip) every launcher setting was ignored.
+  Installs made with the setup were not affected (their file was written by
+  the installer as `key=value`).
 
 ## 0.3.13 – RecompLauncher builds the game itself
 - RecompLauncher no longer runs setup programs (issue #8). Each release now

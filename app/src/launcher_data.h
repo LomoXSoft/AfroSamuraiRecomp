@@ -8,6 +8,7 @@
 
 #include <cstdlib>
 #include <filesystem>
+#include <string>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -41,6 +42,23 @@ inline std::filesystem::path SettingsFilePath() {
   if (!ec) return exe.parent_path() / "afro_language.cfg";
 #endif
   return "afro_language.cfg";
+}
+
+// One line of afro_language.cfg as "key=value". RecompLauncher writes its ini
+// as "key = value"; the game's readers compare "key=" at the start of a line,
+// so spaces around the first '=' (and at either end) are dropped first.
+inline std::string NormalizeCfgLine(std::string l) {
+  auto blank = [](char c) { return c == ' ' || c == '\t' || c == '\r'; };
+  while (!l.empty() && blank(l.back())) l.pop_back();
+  size_t start = 0;
+  while (start < l.size() && blank(l[start])) ++start;
+  l.erase(0, start);
+  const size_t eq = l.find('=');
+  if (eq == std::string::npos) return l;
+  size_t a = eq, b = eq + 1;
+  while (a > 0 && blank(l[a - 1])) --a;
+  while (b < l.size() && blank(l[b])) ++b;
+  return l.substr(0, a) + "=" + l.substr(b);
 }
 
 }  // namespace afro

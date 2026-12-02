@@ -144,6 +144,13 @@ def check_game_reads_data():
     menu = (src / "afro_menu.cpp").read_text(encoding="utf-8")
     if "CfgPath() { return afro::SettingsFilePath(); }" not in menu:
         fail("the F1 menu must write the same settings file as the picker")
+    # RecompLauncher writes its ini as "key = value"; both readers compare "key=".
+    if "inline std::string NormalizeCfgLine(" not in helper:
+        fail("launcher_data.h must normalize \"key = value\" lines")
+    if "line = afro::NormalizeCfgLine(line);" not in picker:
+        fail("the language picker must read \"key = value\" lines (RecompLauncher's format)")
+    if "lines.push_back(afro::NormalizeCfgLine(l));" not in menu:
+        fail("the F1 menu must read \"key = value\" lines (RecompLauncher's format)")
     install = (TOOLS / "install.ps1").read_text(encoding="utf-8")
     if "if ($Prepare) { Say (T 'saves' (Join-Path $Root 'recompdata')) }" not in install:
         fail("the setup step must show the saves in <game folder>\recompdata, not Documents")

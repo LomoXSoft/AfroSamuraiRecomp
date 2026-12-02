@@ -104,8 +104,8 @@ std::vector<std::string> ReadCfg() {
   std::ifstream in(CfgPath());
   std::string l;
   while (std::getline(in, l)) {
-    while (!l.empty() && (l.back() == '\r' || l.back() == ' ')) l.pop_back();
-    lines.push_back(l);
+    // "key = value" (RecompLauncher) reads and is written back as "key=value".
+    lines.push_back(afro::NormalizeCfgLine(l));
   }
   return lines;
 }

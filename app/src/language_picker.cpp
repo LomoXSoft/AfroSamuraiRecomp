@@ -1652,6 +1652,7 @@ unsigned ApplyStartupLanguage() {
     std::ifstream in(path);
     std::string line;
     while (std::getline(in, line)) {
+      line = afro::NormalizeCfgLine(line);  // RecompLauncher writes "key = value"
       if (line.rfind("language=", 0) == 0) lang = std::strtoul(line.c_str() + 9, nullptr, 10);
       if (line.rfind("ask=", 0) == 0) ask = line[4] != '0';
       if (line.rfind("version=", 0) == 0) { seen_version = line.substr(8); while (!seen_version.empty() && (seen_version.back() == '\r' || seen_version.back() == ' ')) seen_version.pop_back(); }
