@@ -108,8 +108,7 @@ class AfrorecompApp : public rex::ReXApp {
       if (rex::cvar::GetFlagByName("user_data_root").empty()) paths.user_data_root = launcher;
       if (rex::cvar::GetFlagByName("cache_root").empty()) paths.cache_root = launcher / "cache";
       // stderr like the other [afro] lines: the log file is not open yet here.
-      std::fprintf(stderr, "[afro] RecompLauncher data folder: saves %s, cache %s
-",
+      std::fprintf(stderr, "[afro] RecompLauncher data folder: saves %s, cache %s\n",
                    rex::path_to_utf8(paths.user_data_root).c_str(),
                    rex::path_to_utf8(paths.cache_root).c_str());
     }
