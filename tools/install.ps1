@@ -41,10 +41,22 @@ param(
   [switch]$NonInteractive,
   [switch]$Update,
   [switch]$CleanupAfterInstall, [switch]$KeepBuildFiles,
-  [ValidateSet('', 'en', 'es', 'fr', 'it')][string]$Language = ''
+  [ValidateSet('', 'en', 'es', 'fr', 'it')][string]$Language = '',
+  # RecompLauncher's setup step (tools\prepare.ps1 turns the launcher's arguments
+  # into these). No window and no questions; -InstallDir is the install folder
+  # itself; progress as "progress <0..1> <text>" lines; a wrong disc as a
+  # "wrong-input game <reason>" line; "Already built" when nothing changed.
+  [switch]$Prepare
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'Continue'
+if ($Prepare) {
+  $NonInteractive = [switch]$true
+  $Shortcut = 'no'
+  if (-not $Language) { $Language = 'en' }
+  $ProgressPreference = 'SilentlyContinue'
+}
+$script:WrongInput = ''
 $hereLog = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
 . (Join-Path $hereLog 'logwrite.ps1')
 $script:DLSHARE = 0.9   # share of a download+extract step spent downloading
@@ -223,11 +235,12 @@ function Prog([double]$frac, [string]$detail = '', [switch]$Force) {
   # (that one counts iso-hash and made LLVM look like step 6 of 14).
   $phaseIndex = if ($script:PhaseKey) { [array]::IndexOf($script:PhasePlan, $script:PhaseKey) } else { -1 }
   if ($phaseIndex -ge 0) {
-    $line = "[{0,3}%] {1} {2}/{3}: {4}" -f $pct, (T 'step'), ($phaseIndex + 1), $script:PhasePlan.Count, $script:STEP
+    $text = "{0} {1}/{2}: {3}" -f (T 'step'), ($phaseIndex + 1), $script:PhasePlan.Count, $script:STEP
   } else {
-    $line = "[{0,3}%] {1}" -f $pct, $script:STEP
+    $text = [string]$script:STEP
   }
-  if ($detail) { $line += " ($detail)" }
+  if ($detail) { $text += " ($detail)" }
+  $line = "[{0,3}%] {1}" -f $pct, $text
   if (-not $Force -and ((Get-Date) - $script:LASTDRAW).TotalMilliseconds -lt 500) { return }
   $script:LASTDRAW = Get-Date
   try { $Host.UI.RawUI.WindowTitle = "AfroSamuraiRecomp installer $line" } catch { }
@@ -238,8 +251,13 @@ function Prog([double]$frac, [string]$detail = '', [switch]$Force) {
   if ($Force -or $pct -ne $script:LASTLOGPCT -or $detailChanged) {
     $script:LASTLOGPCT = $pct
     $script:LASTDETAIL = $detail
-    Say $line White
+    if ($Prepare) { Say-LauncherProgress ($pct / 100.0) $text } else { Say $line White }
   }
+}
+function Say-LauncherProgress([double]$frac, [string]$text) {
+  # RecompLauncher reads "progress <0..1> <text>". The number always has a dot:
+  # this PC's culture would write 0,25.
+  Say ([string]::Format([Globalization.CultureInfo]::InvariantCulture, 'progress {0:0.00} {1}', $frac, $text))
 }
 function Finish($n) { $script:DONEW += $PLAN[$n]; $script:CUR = $null }
 function Done($n) { Test-Path -LiteralPath (Join-Path $STAMPS "$n.done") }
@@ -282,10 +300,13 @@ function Emit-Step([string]$key, [int]$pct = -1, [long]$done = 0, [long]$total =
   if ($line -eq $script:LastStepLine) { return }
   $script:LastStepLine = $line
   $script:PhaseKey = $key
-  try {
-    [Console]::Out.WriteLine($line)
-    [Console]::Out.Flush()
-  } catch { Write-Host $line }
+  # These lines are for the setup window. RecompLauncher gets progress lines.
+  if (-not $Prepare) {
+    try {
+      [Console]::Out.WriteLine($line)
+      [Console]::Out.Flush()
+    } catch { Write-Host $line }
+  }
   Write-InstallLog $line
 }
 function Same-Sha256([string]$got, [string]$expected) {
@@ -821,8 +842,10 @@ while (-not $Root) {
   CheckPath $cand
   if (YesNo (T 'install_there') 'y') { $Root = $cand }
 }
-if ($Update) {
-  try { $Root = [IO.Path]::GetFullPath($Root.Trim().Trim('"')) } catch { throw "Install folder is not a valid path: $Root" }
+if ($Update -or $Prepare) {
+  # An update, and RecompLauncher's game folder, are the install folder itself:
+  # no AfroSamuraiRecomp folder is made inside them.
+  try { $Root = [IO.Path]::GetFullPath($Root.Trim().Trim('"')).TrimEnd('\') } catch { throw "Install folder is not a valid path: $Root" }
   if (Test-VolumeOrShareRoot $Root) {
     throw 'Update needs the existing AfroSamuraiRecomp folder, not the drive or share itself. Nothing was deleted.'
   }
@@ -852,6 +875,49 @@ function Test-AfroRunning {
   if ($procs.Count -gt 0) {
     throw 'afrorecomp.exe is running. Close the game. This installer will not stop it.'
   }
+}
+# RecompLauncher (-Prepare): what the last finished build was made from, and
+# which copy of the game gamedata\ was extracted from. Both live in the install
+# folder, not in .install, which the cleanup deletes.
+$PREP_STAMP = Join-Path $Root '.afro-prepared'
+$COPY_STAMP = Join-Path $Root '.afro-copy'
+function Read-KeyFile([string]$path) {
+  $m = @{}
+  if (Test-Path -LiteralPath $path) {
+    foreach ($line in [IO.File]::ReadAllLines($path)) {
+      $eq = $line.IndexOf('=')
+      if ($eq -gt 0) { $m[$line.Substring(0, $eq)] = $line.Substring($eq + 1) }
+    }
+  }
+  return $m
+}
+function Write-KeyFile([string]$path, [string[]]$lines) {
+  $tmp = "$path.tmp"
+  [IO.File]::WriteAllText($tmp, (($lines -join "`r`n") + "`r`n"), (New-Object Text.UTF8Encoding $false))
+  Move-Item -LiteralPath $tmp -Destination $path -Force
+}
+function Get-CopyId {
+  # The disc image or folder by path, size and date. Reading 7 GB to hash it on
+  # every run would make "Already built" take minutes.
+  if ($Iso) {
+    $f = Get-Item -LiteralPath $Iso
+    return "iso|$($f.FullName)|$($f.Length)|$($f.LastWriteTimeUtc.Ticks)"
+  }
+  if ($GameDataDir) {
+    $x = Get-Item -LiteralPath (Join-Path $GameDataDir 'default.xex')
+    return "folder|$([IO.Path]::GetFullPath($GameDataDir).TrimEnd('\'))|$($x.Length)|$($x.LastWriteTimeUtc.Ticks)"
+  }
+  return ''
+}
+function Clear-GameData {
+  # Only <root>\gamedata (files extracted or copied by this installer) and its
+  # stamps. Never the player's ISO or folder.
+  $g = Join-Path $Root 'gamedata'
+  if (Test-Path -LiteralPath $g) { Remove-Item -LiteralPath $g -Recurse -Force }
+  foreach ($n in 'gamedata.done', 'iso-hash.done', 'iso-unverified.note') {
+    Remove-Item -LiteralPath (Join-Path $STAMPS $n) -Force -ErrorAction SilentlyContinue
+  }
+  Remove-Item -LiteralPath $COPY_STAMP -Force -ErrorAction SilentlyContinue
 }
 # Files that mean a previous download is still usable. Build stamps are not here:
 # an update always clears those so the same version number is compiled again.
@@ -892,6 +958,44 @@ function Repair-UpdateStamps {
   Say '    same-version refresh: compile stamps cleared; embedded source will be built'
 }
 try {
+  if ($Prepare) {
+    if (-not $LocalTree) { throw 'Prepare needs -LocalTree (the source folder of this release).' }
+    $prepVer = (Get-Content -LiteralPath (Join-Path ([IO.Path]::GetFullPath($LocalTree)) 'app\VERSION') -Raw).Trim()
+    if ($Iso -and -not (Test-Path -LiteralPath $Iso -PathType Leaf)) {
+      $script:WrongInput = "That file was not found: $Iso"
+      throw (T 'iso_nf' $Iso)
+    }
+    if ($GameDataDir -and -not (Test-Path -LiteralPath (Join-Path $GameDataDir 'default.xex') -PathType Leaf)) {
+      $script:WrongInput = 'That folder has no default.xex. Choose your Afro Samurai disc image (.iso), or the folder extracted from it.'
+      throw (T 'no_xex' $GameDataDir)
+    }
+    $copyId = Get-CopyId
+    $gameFiles = @('afrorecomp.exe', 'rexruntime.dll', 'rexgpu-xenos.dll') | Where-Object { -not (Test-Path -LiteralPath (Join-Path $Root "game\$_")) }
+    $buildLeft = @('tools', 'downloads', 'rexglue-sdk', 'sdk', 'afrorecomp') | Where-Object { Test-Path -LiteralPath (Join-Path $Root $_) }
+    $last = Read-KeyFile $PREP_STAMP
+    # The launcher runs this step after every release and whenever the copy or
+    # an option changes. Nothing to do when this version was already built from
+    # this copy (or no copy is given: the launcher kept the game files).
+    if ($gameFiles.Count -eq 0 -and $last['version'] -eq $prepVer -and (-not $copyId -or $copyId -eq $last['copy']) -and
+        -not ($CleanupAfterInstall -and $buildLeft.Count -gt 0)) {
+      Say "    version $prepVer is already built from this copy of the game"
+      Say-LauncherProgress 1 'Already built'
+      exit 0
+    }
+    # Written again only when this run has finished, so a build cut short never looks done.
+    Remove-Item -LiteralPath $PREP_STAMP -Force -ErrorAction SilentlyContinue
+    if ($copyId -and (Test-Path -LiteralPath (Join-Path $Root 'gamedata')) -and (Read-KeyFile $COPY_STAMP)['copy'] -ne $copyId) {
+      Say '    another copy of the game was chosen: its files are extracted again'
+      Clear-GameData
+    }
+    if (-not $copyId -and -not (Test-Path -LiteralPath (Join-Path $Root 'gamedata\default.xex'))) {
+      $script:WrongInput = 'Choose your Afro Samurai disc (Europe or USA). The game files from the last build are gone.'
+      throw 'No copy of the game was given and no extracted game files are left.'
+    }
+    # A game built before (by this step or the setup) is rebuilt in place: the
+    # new program files replace the old ones only after the build succeeded.
+    if (Test-Path -LiteralPath (Join-Path $Root 'game\afrorecomp.exe')) { $Update = [switch]$true }
+  }
   if ($Update) {
     Test-AfroRunning
     $play = Test-Path -LiteralPath (Join-Path $Root 'game\Play.bat')
@@ -1227,8 +1331,15 @@ try {
   # Europe or USA: the build picks the matching hooks (tools/region_config.py).
   $xexSha = (Get-FileHash -LiteralPath (Join-Path $Root 'gamedata\default.xex') -Algorithm SHA1).Hash.ToLowerInvariant()
   $xexRegion = @{ '5e831c64173b4a24805bc9c0c0eb860b3d7f53c6' = 'Europe'; '873fff7191be2b687eb55f8564f9b9f5c5842b40' = 'USA' }[$xexSha]
-  if (-not $xexRegion) { throw (T 'xex_bad' $xexSha) }
+  if (-not $xexRegion) {
+    # Not kept: with gamedata\ in place the next run would skip the disc and
+    # fail here again, whatever disc the player chose then.
+    Clear-GameData
+    $script:WrongInput = "This is not the Europe or USA Afro Samurai disc, or the disc image is damaged (default.xex SHA-1 $xexSha)."
+    throw (T 'xex_bad' $xexSha)
+  }
   Say (T 'xex_ok' $xexRegion)
+  if ($Prepare -and $copyId) { Write-KeyFile $COPY_STAMP @("copy=$copyId", "region=$xexRegion") }
 
   # ------------------------------------------------------- build -----------
   # app\out is kept from the previous build, so Ninja compiles only what
@@ -1351,8 +1462,10 @@ try {
   # RecompLauncher (recomplauncher.com): its manifest in the installation root
   # (where RecompLauncher installs the setup) and next to afrorecomp.exe (a game
   # folder added there as a build). It handles both layouts (0.2.1).
+  # Not for RecompLauncher's own folder: its release zip has its own manifest
+  # at the top, with the setup step this copy does not have.
   $rlSrc = Join-Path $REPO 'tools\recomplauncher.json'
-  if (Test-Path -LiteralPath $rlSrc) {
+  if (-not $Prepare -and (Test-Path -LiteralPath $rlSrc)) {
     Copy-Item -LiteralPath $rlSrc (Join-Path $GAME 'recomplauncher.json') -Force
     Copy-Item -LiteralPath $rlSrc (Join-Path $Root 'recomplauncher.json') -Force
   }
@@ -1397,7 +1510,10 @@ try {
   foreach ($n in 'afrorecomp.exe', 'rexruntime.dll', 'rexgpu-xenos.dll') { if (-not (Test-Path -LiteralPath (Join-Path $GAME $n))) { throw (T 'missing' $n $GAME) } }
   Say (T 'game_folder' $GAME)
   # A new install records the chosen language. An update leaves afro_language.cfg alone.
-  if (-not $Update) {
+  # RecompLauncher writes this file itself (its "new" keys only apply while it does not exist).
+  if ($Prepare) {
+    Say '    afro_language.cfg is left to RecompLauncher'
+  } elseif (-not $Update) {
     $cfg = Join-Path $GAME 'afro_language.cfg'
     $lines = @(if (Test-Path -LiteralPath $cfg) { Get-Content -LiteralPath $cfg | Where-Object { $_ -notmatch '^language=' } } else { 'ask=1' })
     @("language=$($LANG_XID[$script:LI])") + $lines | Set-Content -LiteralPath $cfg -Encoding ASCII
@@ -1440,6 +1556,9 @@ try {
   $junk = @('tools', 'downloads', 'rexglue-sdk', 'sdk', 'afrorecomp', '.install') | ForEach-Object { Join-Path $Root $_ } |
     Where-Object { (Test-Path -LiteralPath $_) -and ([IO.Path]::GetFullPath($_)).StartsWith($Root + '\', [StringComparison]::OrdinalIgnoreCase) }
   if ($inRepo) { $junk = @($junk | Where-Object { $_ -ne $here2 }) }   # never delete the checkout the installer runs from
+  if ($LocalTree) {   # nor the source this run was built from (RecompLauncher's release files)
+    $junk = @($junk | Where-Object { -not ($LocalTree.TrimEnd('\') + '\').StartsWith($_ + '\', [StringComparison]::OrdinalIgnoreCase) })
+  }
   $isoFull = if ($Iso) { [IO.Path]::GetFullPath($Iso) } else { '' }
   if ($isoFull) { $junk = @($junk | Where-Object { -not $isoFull.StartsWith($_ + '\', [StringComparison]::OrdinalIgnoreCase) }) }
   $bytes = 0; foreach ($j in $junk) { $bytes += (Get-ChildItem -LiteralPath $j -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum }
@@ -1462,8 +1581,27 @@ try {
       Say (T 'cl_kept' $gb)
     }
   }
+  if ($Prepare) {
+    $copyNow = (Read-KeyFile $COPY_STAMP)['copy']
+    Write-KeyFile $PREP_STAMP @("version=$prepVer", "copy=$copyNow")
+    Say-LauncherProgress 1 'The game is built'
+  }
   exit 0
 } catch {
+  if ($Prepare) {
+    # RecompLauncher shows the last 10 lines: the reason goes last, and a wrong
+    # disc as "wrong-input game <reason>" so the player can choose another one.
+    $why = $_.Exception.Message
+    if (-not $script:WrongInput -and $script:CUR -eq 'gamedata' -and $Iso) {
+      try { Clear-GameData } catch { }
+      $script:WrongInput = 'That file could not be read as an Xbox 360 disc image. Choose your Afro Samurai disc image (.iso), Europe or USA.'
+    }
+    Say "Full log: $LOG"
+    Say "The build stopped at: $script:STEP"
+    Say $why
+    if ($script:WrongInput) { Say "wrong-input game $($script:WrongInput)" }
+    exit 1
+  }
   Say ''
   Write-Progress -Activity (T 'title') -Completed
   try { $Host.UI.RawUI.WindowTitle = "AfroSamuraiRecomp installer FAILED at: $script:STEP" } catch { }
