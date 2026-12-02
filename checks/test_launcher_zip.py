@@ -88,6 +88,65 @@ def check_manifest():
         fail("folders.game must be {install}/game")
     if m.get("start", {}).get("program", [None])[0] != "game/afrorecomp.exe":
         fail("start.program must run the built game/afrorecomp.exe")
+    check_data_places(m)
+
+
+def check_data_places(m):
+    """RecompLauncher's rules: write only under {install} and {data}, caches in
+    {data}/cache, a `*` only in the last path part, no `..`, and after the move
+    to {data} no old place kept (no {documents}, no `if` looking for old files)."""
+    text = json.dumps(m)
+    for bad in ("{documents}", "{local}", "{config}", "{home}", "/.."):
+        if bad in text:
+            fail(f"the manifest must not name {bad}: everything the game makes is in {{data}}")
+    saves = m.get("saves") or []
+    if saves != ["{data}/B13EBABEBABEBABE", "{data}/achievements"]:
+        fail("saves must be {data}/B13EBABEBABEBABE (profile 0xB13EBABEBABEBABE) and {data}/achievements, in that order")
+    for s in saves:
+        if "*" in s.rsplit("/", 1)[0]:
+            fail(f"a * may only be in the last part of a saves path: {s}")
+    files = m["config"][0]["file"]
+    if files != [{"path": "{data}/afro_language.cfg"}]:
+        fail("the settings file must be {data}/afro_language.cfg only (the game reads it there under the launcher)")
+    folders = m.get("folders", {})
+    if folders.get("saves") != [{"path": "{data}"}]:
+        fail("folders.saves must be {data}: the cache action clears saves/cache = {data}/cache")
+    if folders.get("logs") != [{"path": "{install}"}]:
+        fail("folders.logs must be {install} (afro.log beside gamedata)")
+    if any(a.get("clear") not in (None, "saves/cache") for a in m.get("actions", [])):
+        fail("the only folder the launcher may clear is saves/cache")
+    for key, places in folders.items():
+        for e in places:
+            if "if" in e or not e["path"].startswith(("{install}", "{data}")):
+                fail(f"folders.{key} must be one place under {{install}} or {{data}}: {e}")
+
+
+def check_game_reads_data():
+    """The game itself must use RECOMPLAUNCHER_DATA the same way in every place
+    that finds the saves or the settings file."""
+    src = ROOT / "app" / "src"
+    helper = (src / "launcher_data.h").read_text(encoding="utf-8")
+    if 'L"RECOMPLAUNCHER_DATA"' not in helper or 'data / "afro_language.cfg"' not in helper:
+        fail("launcher_data.h must read RECOMPLAUNCHER_DATA (wide) and put afro_language.cfg in it")
+    app = (src / "afrorecomp_app.h").read_text(encoding="utf-8")
+    for want in ('GetFlagByName("user_data_root").empty()) paths.user_data_root = launcher',
+                 'GetFlagByName("cache_root").empty()) paths.cache_root = launcher / "cache"'):
+        if want not in app:
+            fail(f"OnConfigurePaths must keep --user_data_root/--cache_root first: {want}")
+    picker = (src / "language_picker.cpp").read_text(encoding="utf-8")
+    if "ConfigPath() { return afro::SettingsFilePath(); }" not in picker:
+        fail("the language picker must read the settings file from afro::SettingsFilePath()")
+    i = picker.find("std::filesystem::path SaveRoot() {")
+    body = picker[i:picker.find("\n}", i)]
+    a, b, c = body.find('"user_data_root"'), body.find("LauncherDataDir()"), body.find("FOLDERID_Documents")
+    if not (0 <= a < b < c):
+        fail("SaveRoot must follow the game: --user_data_root, then RECOMPLAUNCHER_DATA, then Documents")
+    menu = (src / "afro_menu.cpp").read_text(encoding="utf-8")
+    if "CfgPath() { return afro::SettingsFilePath(); }" not in menu:
+        fail("the F1 menu must write the same settings file as the picker")
+    install = (TOOLS / "install.ps1").read_text(encoding="utf-8")
+    if "if ($Prepare) { Say (T 'saves' (Join-Path $Root 'recompdata')) }" not in install:
+        fail("the setup step must show the saves in <game folder>\recompdata, not Documents")
 
 
 def check_bat():
@@ -229,6 +288,7 @@ def check_zip():
 
 def main():
     check_manifest()
+    check_game_reads_data()
     check_bat()
     check_prepare_args()
     check_install_prepare()

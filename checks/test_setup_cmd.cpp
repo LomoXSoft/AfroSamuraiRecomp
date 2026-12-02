@@ -403,7 +403,7 @@ int main(int argc, char** argv) {
   files[0].path = "../app/VERSION";
   Expect(afrosetup::EncodePayload(files).empty(), "parent segments are rejected");
 
-  Expect(afrosetup::FilesAssetName() == std::wstring(L"afrosetup-v") + afrosetup::kExpectedVersion + L"-files.bin",
+  Expect(afrosetup::FilesAssetName() == std::wstring(L"AfroSamuraiRecomp-setup-v") + afrosetup::kExpectedVersion + L"-files.bin",
          "source asset name follows the setup name");
   Expect(afrosetup::FilesAssetUrlPath() == std::wstring(L"/LomoXSoft/AfroSamuraiRecomp/releases/download/v") +
                                                afrosetup::kExpectedVersion + L"/" + afrosetup::FilesAssetName(),
@@ -413,7 +413,7 @@ int main(int argc, char** argv) {
              !afrosetup::Sha256HexOk(std::string(63, '0')),
          "SHA-256 text is 64 lowercase hex digits");
 
-  // argv[1]: the built source asset afrosetup-v<version>-files.bin.
+  // argv[1]: the built source asset AfroSamuraiRecomp-setup-v<version>-files.bin.
   // argv[2] (optional): the built setup, which must carry no source files.
   if (argc > 2) {
     std::ifstream ein(argv[2], std::ios::binary);
@@ -439,12 +439,12 @@ int main(int argc, char** argv) {
         std::string text(f.bytes.begin(), f.bytes.end());
         while (!text.empty() && (text.back() == '\n' || text.back() == '\r' || text.back() == ' '))
           text.pop_back();
-        version_ok = text == "0.3.13";
+        version_ok = text == "0.3.14";
       }
       if (f.path == "tools/install.ps1") {
         std::string text(f.bytes.begin(), f.bytes.end());
         ps1_ok = text.find("LocalTree") != std::string::npos &&
-                 text.find("$LOCAL_TREE_VERSION = '0.3.13'") != std::string::npos &&
+                 text.find("$LOCAL_TREE_VERSION = '0.3.14'") != std::string::npos &&
                  text.find("Refusing -Ref main") != std::string::npos &&
                  text.find("AFROSTEP ") != std::string::npos &&
                  text.find("AFROPHASE compile") != std::string::npos &&
@@ -459,8 +459,8 @@ int main(int argc, char** argv) {
                    text.find("AfroPlayerMeterDeathGate") != std::string::npos;
       }
     }
-    Expect(version_ok, "bundled VERSION is 0.3.13");
-    Expect(ps1_ok, "bundled install.ps1 is the 0.3.13 local-tree script");
+    Expect(version_ok, "bundled VERSION is 0.3.14");
+    Expect(ps1_ok, "bundled install.ps1 is the 0.3.14 local-tree script");
     Expect(bat_ok, "bundled tree still contains install.bat");
     Expect(hooks_ok, "bundled hooks include the meter death gate");
     Expect(manifest_lf, "bundled codegen manifest has LF line ends, as rexglue writes it");
@@ -472,7 +472,7 @@ int main(int argc, char** argv) {
     return std::string(std::istreambuf_iterator<char>(in), {});
   };
   std::string script_text, window_cpp, build_bat;
-  for (const char* dir : {"/tmp/afro-0.3.13", "..", "."}) {
+  for (const char* dir : {"/tmp/afro-0.3.14", "..", "."}) {
     if (script_text.empty()) script_text = read_text(std::string(dir) + "/tools/install.ps1");
     if (window_cpp.empty()) window_cpp = read_text(std::string(dir) + "/tools/afrosetup.cpp");
     if (build_bat.empty()) build_bat = read_text(std::string(dir) + "/tools/build_win.bat");

@@ -17,7 +17,7 @@ Arguments, as the zip's recomplauncher.json passes them:
                            Without it they stay, so the next update only
                            compiles what changed.
 
-Not needed outside RecompLauncher: use afrosetup-v<version>.exe or install.bat.
+Not needed outside RecompLauncher: use AfroSamuraiRecomp-setup-v<version>.exe or install.bat.
 #>
 $ErrorActionPreference = 'Stop'
 # The launcher reads the output as UTF-8; Windows PowerShell would write the

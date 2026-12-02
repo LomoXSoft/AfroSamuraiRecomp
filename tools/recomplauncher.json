@@ -18,15 +18,11 @@
       "format": "ini",
       "file": [
         {
-          "path": "{install}/game/afro_language.cfg",
-          "if": "{install}/game/afrorecomp.exe"
-        },
-        {
-          "path": "{install}/afro_language.cfg"
+          "path": "{data}/afro_language.cfg"
         }
       ],
       "new": {
-        "version": "0.3.13",
+        "version": "0.3.14",
         "ask": "0"
       }
     }
@@ -488,22 +484,18 @@
     }
   ],
   "saves": [
-    "{documents}/afrorecomp/*/4E4D07D8",
-    "{documents}/afrorecomp/achievements"
+    "{data}/B13EBABEBABEBABE",
+    "{data}/achievements"
   ],
   "folders": {
     "saves": [
       {
-        "path": "{documents}/afrorecomp"
+        "path": "{data}"
       }
     ],
     "logs": [
       {
-        "path": "{install}",
-        "if": "{install}/game/afrorecomp.exe"
-      },
-      {
-        "path": "{install}/.."
+        "path": "{install}"
       }
     ]
   },

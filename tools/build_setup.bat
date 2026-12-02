@@ -1,5 +1,5 @@
 @echo off
-rem Build tools\afrosetup-v<app\VERSION>.exe. This is the setup program, not the game.
+rem Build tools\AfroSamuraiRecomp-setup-v<app\VERSION>.exe. This is the setup program, not the game.
 rem It does not upload or replace a GitHub release asset.
 rem Requires clang++ (LLVM 20 from the portable toolchain, or Visual Studio's clang)
 rem and Python 3. install.bat does not need this script.
@@ -10,7 +10,7 @@ where python >nul 2>&1 || (echo python was not found. & exit /b 1)
 set "VER="
 for /f "usebackq delims=" %%V in ("%~dp0..\app\VERSION") do if not defined VER set "VER=%%V"
 if not defined VER (echo app\VERSION is empty. & exit /b 1)
-set "OUT=afrosetup-v%VER%.exe"
+set "OUT=AfroSamuraiRecomp-setup-v%VER%.exe"
 python make_setup_art.py
 rem The payload is RCDATA resource 101 in afrosetup.rc, so it is packed first.
 python pack_setup_payload.py --out afrosetup_payload.bin --repo "%~dp0.." --overlay "%~dp0.." || exit /b 1

@@ -11,12 +11,12 @@ release zip into the game's folder and runs the zip's own setup step there
   prepare.bat           runs src/tools/prepare.ps1, which runs
                         tools/install.ps1 -Prepare in the game's folder
   src/                  the source of one commit, the same files as the
-                        setup's afrosetup-v<version>-files.bin
+                        setup's AfroSamuraiRecomp-setup-v<version>-files.bin
 
 No game files and no program built from them. The build happens on the
 player's PC from their own disc, as with the setup.
 
-  python tools/make_launcher_zip.py --ref v0.3.13 --out <folder>
+  python tools/make_launcher_zip.py --ref v0.3.14 --out <folder>
 
 The source is `git archive` of that commit with CRLF line endings, as the
 release setup is built (tools/build_release_setup.ps1).

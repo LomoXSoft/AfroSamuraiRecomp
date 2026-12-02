@@ -1,10 +1,12 @@
 // Startup language picker.
-// Config: afro_language.cfg next to the executable ("language=N", "ask=0/1").
+// Config: afro_language.cfg next to the executable, or in RecompLauncher's data
+// folder (RECOMPLAUNCHER_DATA) when it started the game ("language=N", "ask=0/1").
 // The dialog is shown when there is no config, when ask=1, when Shift is held
 // at launch, or with --choose_language. An explicit --user_language wins.
 #include "language_picker.h"
 #include "afro_region.h"  // AFRO_REGION_USA, AFRO_REGION_NAME
 #include "aspect.h"
+#include "launcher_data.h"
 #include "upscale.h"
 
 #include <rex/cvar.h>
@@ -53,19 +55,8 @@ struct Lang { unsigned id; const wchar_t* label; };
 const Lang kLangs[] = {{1, L"English"}, {5, L"Espa\u00f1ol"},
                        {4, L"Fran\u00e7ais"}, {6, L"Italiano"}};
 
-std::filesystem::path ConfigPath() {
-#ifdef _WIN32
-  wchar_t buf[MAX_PATH];
-  DWORD n = GetModuleFileNameW(nullptr, buf, MAX_PATH);
-  if (n && n < MAX_PATH)
-    return std::filesystem::path(buf).parent_path() / "afro_language.cfg";
-#else
-  std::error_code ec;
-  auto exe = std::filesystem::read_symlink("/proc/self/exe", ec);
-  if (!ec) return exe.parent_path() / "afro_language.cfg";
-#endif
-  return "afro_language.cfg";
-}
+// Next to the exe, or in RecompLauncher's data folder when it started the game.
+std::filesystem::path ConfigPath() { return afro::SettingsFilePath(); }
 
 bool Valid(unsigned id) {
   for (auto& l : kLangs) if (l.id == id) return true;
@@ -1294,11 +1285,14 @@ bool ShowSettings(HWND owner, int& sel, bool& remember, Options& opt) {
   return true;
 }
 
-// Same rule as ReXApp::SetupEnvironment: --user_data_root, else
-// Documents (FOLDERID_Documents) \ app name ("afrorecomp").
+// Same rule as the game (ReXApp::SetupEnvironment plus
+// AfroApp::OnConfigurePaths): --user_data_root, else RecompLauncher's data
+// folder, else Documents (FOLDERID_Documents) \ app name ("afrorecomp").
 std::filesystem::path SaveRoot() {
   std::string cv = rex::cvar::GetFlagByName("user_data_root");
   if (!cv.empty()) return std::filesystem::path(cv);
+  auto launcher = afro::LauncherDataDir();
+  if (!launcher.empty()) return launcher;
   std::filesystem::path docs;
   PWSTR p = nullptr;
   if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Documents, KF_FLAG_DEFAULT, nullptr, &p))) docs = p;

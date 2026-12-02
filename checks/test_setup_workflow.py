@@ -72,7 +72,7 @@ def main() -> None:
     if "attest-build-provenance" not in wf:
         fail("build provenance attestation missing")
     # 0.3.10 and later: the source files are a second asset the setup downloads.
-    if "dist/afrosetup-v*-files.bin" not in wf or "$env:EXE $env:FILES" not in wf or "files_path" not in wf:
+    if "dist/AfroSamuraiRecomp-setup-v*-files.bin" not in wf or "$env:EXE $env:FILES" not in wf or "files_path" not in wf:
         fail("workflow does not build, keep and upload the -files.bin asset with the setup")
 
     for flag in (

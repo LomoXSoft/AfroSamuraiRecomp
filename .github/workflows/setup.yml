@@ -1,7 +1,7 @@
-# Builds the Windows setup (afrosetup-v<app/VERSION>.exe) and its source asset
-# (afrosetup-v<app/VERSION>-files.bin, which the setup downloads) on GitHub Actions.
+# Builds the Windows setup (AfroSamuraiRecomp-setup-v<app/VERSION>.exe) and its source asset
+# (AfroSamuraiRecomp-setup-v<app/VERSION>-files.bin, which the setup downloads) on GitHub Actions.
 # Started by hand only (Actions tab > Setup build > Run workflow, or
-# `gh workflow run setup.yml -f ref=v0.3.13`). It never runs on push.
+# `gh workflow run setup.yml -f ref=v0.3.14`). It never runs on push.
 #
 # Every run uploads both files as a workflow artifact and records a build
 # provenance attestation for them (`gh attestation verify <file> -R LomoXSoft/AfroSamuraiRecomp`).
@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: Tag or commit to build (for example v0.3.13)
+        description: Tag or commit to build (for example v0.3.14)
         required: true
         type: string
       upload:
@@ -100,9 +100,9 @@ jobs:
           $vs = Get-ChildItem 'C:\Program Files\Microsoft Visual Studio\*\*\VC\Tools\MSVC' -Directory -ErrorAction SilentlyContinue
           Write-Host "MSVC toolsets: $(($vs | Get-ChildItem -Directory | ForEach-Object Name) -join ', ')"
           ./ci/tools/build_release_setup.ps1 -Repo src -Ref HEAD -OutDir $dist
-          $exe = Get-ChildItem $dist -Filter 'afrosetup-v*.exe' | Select-Object -First 1
+          $exe = Get-ChildItem $dist -Filter 'AfroSamuraiRecomp-setup-v*.exe' | Select-Object -First 1
           if (-not $exe) { throw 'no setup was built' }
-          $files = Get-ChildItem $dist -Filter 'afrosetup-v*-files.bin' | Select-Object -First 1
+          $files = Get-ChildItem $dist -Filter 'AfroSamuraiRecomp-setup-v*-files.bin' | Select-Object -First 1
           if (-not $files) { throw 'no source asset was built' }
           $hash = (Get-FileHash -Algorithm SHA256 $exe.FullName).Hash.ToLowerInvariant()
           $filesHash = (Get-FileHash -Algorithm SHA256 $files.FullName).Hash.ToLowerInvariant()
@@ -146,8 +146,8 @@ jobs:
         with:
           name: ${{ steps.build.outputs.name }}
           path: |
-            dist/afrosetup-v*.exe
-            dist/afrosetup-v*-files.bin
+            dist/AfroSamuraiRecomp-setup-v*.exe
+            dist/AfroSamuraiRecomp-setup-v*-files.bin
             dist/SHA256SUMS.txt
           if-no-files-found: error
 

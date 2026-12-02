@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Packaging checks for tools/afrosetup-v<version>.exe and its source asset
-tools/afrosetup-v<version>-files.bin. No Windows install is performed.
+"""Packaging checks for tools/AfroSamuraiRecomp-setup-v<version>.exe and its source asset
+tools/AfroSamuraiRecomp-setup-v<version>-files.bin. No Windows install is performed.
 
 Since 0.3.10 the exe carries no source files (no resource, no overlay). It is
 bound to the asset by the SHA-256 compiled into it.
@@ -15,8 +15,8 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 VERSION = (ROOT / "app" / "VERSION").read_text(encoding="utf-8").strip()
-EXE = ROOT / "tools" / f"afrosetup-v{VERSION}.exe"
-FILES = ROOT / "tools" / f"afrosetup-v{VERSION}-files.bin"
+EXE = ROOT / "tools" / f"AfroSamuraiRecomp-setup-v{VERSION}.exe"
+FILES = ROOT / "tools" / f"AfroSamuraiRecomp-setup-v{VERSION}-files.bin"
 MAGIC = b"AFSTP001"
 
 
@@ -162,7 +162,7 @@ def main() -> None:
         fail("cancel kills by image name")
     if "[string]$Ref = 'main'" not in ps1:
         fail("console default branch was removed")
-    if "Refusing -Ref main" not in ps1 or "$LOCAL_TREE_VERSION = '0.3.13'" not in ps1:
+    if "Refusing -Ref main" not in ps1 or "$LOCAL_TREE_VERSION = '0.3.14'" not in ps1:
         fail("local-tree guard missing")
     if "logwrite.ps1" not in ps1 or "Add-Content" in ps1:
         fail("install.ps1 still appends the log with Add-Content")
@@ -170,7 +170,7 @@ def main() -> None:
     if "FileShare]::ReadWrite" not in logwrite or "LogBusy" not in logwrite:
         fail("log writer is missing the share mode or the recursion guard")
     version = (ROOT / "app" / "VERSION").read_text(encoding="utf-8").strip()
-    if version != "0.3.13":
+    if version != "0.3.14":
         fail(f"VERSION is {version!r}")
     if b"Lomorsin Afro header 1200x240" not in image:
         fail("setup image is missing the header art marker")
@@ -180,7 +180,7 @@ def main() -> None:
     # Version info (Properties > Details) and no suspended child process: an
     # anonymous unsigned exe that starts a hidden process suspended and then
     # resumes it is what antivirus heuristics flag as a dropper.
-    for text in ("LomoXSoft", "AfroSamuraiRecomp Setup", f"afrosetup-v{version}.exe"):
+    for text in ("LomoXSoft", "AfroSamuraiRecomp Setup", f"AfroSamuraiRecomp-setup-v{version}.exe"):
         if text.encode("utf-16-le") not in image:
             fail(f"version info is missing {text!r}")
     if "CREATE_SUSPENDED" in cpp or "ResumeThread" in cpp:

@@ -16,6 +16,7 @@
 
 #include "afro_menu.h"
 #include "upscale.h"
+#include "launcher_data.h"
 
 #include <algorithm>
 #include <atomic>
@@ -95,14 +96,9 @@ constexpr uint32_t kUp = 0x0001, kDown = 0x0002, kLeft = 0x0004, kRight = 0x0008
                    kRB = 0x0200, kA = 0x1000, kB = 0x2000;
 
 // ---------------------------------------------------------------- config file
-std::filesystem::path CfgPath() {
-#ifdef _WIN32
-  wchar_t buf[MAX_PATH];
-  DWORD n = GetModuleFileNameW(nullptr, buf, MAX_PATH);
-  if (n && n < MAX_PATH) return std::filesystem::path(buf).parent_path() / "afro_language.cfg";
-#endif
-  return "afro_language.cfg";
-}
+// Same file as the language picker: next to the exe, or in RecompLauncher's
+// data folder when it started the game.
+std::filesystem::path CfgPath() { return afro::SettingsFilePath(); }
 std::vector<std::string> ReadCfg() {
   std::vector<std::string> lines;
   std::ifstream in(CfgPath());

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Encode the source snapshot that afrosetup.exe installs.
 
---out writes it as the release asset afrosetup-v<version>-files.bin. Since
+--out writes it as the release asset AfroSamuraiRecomp-setup-v<version>-files.bin. Since
 0.3.10 the setup exe carries no source files: it uses that asset when it lies
 next to the setup, or downloads it from this version's GitHub release, and
 accepts it only when its SHA-256 equals the one in the --header file
@@ -48,7 +48,7 @@ def collect(repo: pathlib.Path, overlay: pathlib.Path) -> list[tuple[str, bytes]
             if path.suffix.lower() in skip_suffix and path.name != "install.bat":
                 continue
             if path.name in ("afrosetup.exe", "afrosetup_payload.bin", "afrosetup_files.h") or (
-                path.name.startswith("afrosetup-v") and path.name.lower().endswith((".exe", "-files.bin"))
+                path.name.startswith(("afrosetup-v", "AfroSamuraiRecomp-setup-v")) and path.name.lower().endswith((".exe", "-files.bin"))
             ):
                 continue
             files[rel] = path
@@ -73,7 +73,7 @@ def encode(files: list[tuple[str, bytes]]) -> bytes:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--out", type=pathlib.Path, required=True, help="write afrosetup-v<version>-files.bin")
+    parser.add_argument("--out", type=pathlib.Path, required=True, help="write AfroSamuraiRecomp-setup-v<version>-files.bin")
     parser.add_argument("--header", type=pathlib.Path, help="write afrosetup_files.h with the SHA-256 and size")
     parser.add_argument("--repo", type=pathlib.Path, required=True)
     parser.add_argument("--overlay", type=pathlib.Path, required=True)
@@ -84,13 +84,13 @@ def main() -> None:
         if need not in names:
             raise SystemExit(f"snapshot missing {need}")
     version = dict(files)["app/VERSION"].decode("utf-8").strip()
-    if version != "0.3.13":
+    if version != "0.3.14":
         raise SystemExit(f"snapshot VERSION is {version!r}")
     ps1 = dict(files)["tools/install.ps1"].decode("utf-8")
-    if "Refusing -Ref main" not in ps1 or "$LOCAL_TREE_VERSION = '0.3.13'" not in ps1:
+    if "Refusing -Ref main" not in ps1 or "$LOCAL_TREE_VERSION = '0.3.14'" not in ps1:
         raise SystemExit("snapshot install.ps1 is not the local-tree build")
-    if args.out.name != f"afrosetup-v{version}-files.bin":
-        raise SystemExit(f"--out must be named afrosetup-v{version}-files.bin (the setup downloads that name)")
+    if args.out.name != f"AfroSamuraiRecomp-setup-v{version}-files.bin":
+        raise SystemExit(f"--out must be named AfroSamuraiRecomp-setup-v{version}-files.bin (the setup downloads that name)")
     body = encode(files)
     args.out.write_bytes(body)
     digest = hashlib.sha256(body).hexdigest()

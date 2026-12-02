@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <system_error>
 
+#include <rex/cvar.h>
 #include <rex/filesystem.h>
 #include <rex/logging.h>
 #include <rex/rex_app.h>
@@ -19,6 +20,7 @@
 #include "afro_menu.h"
 #include "language_picker.h"
 #include "frame_pacing.h"
+#include "launcher_data.h"
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -91,11 +93,20 @@ class AfrorecompApp : public rex::ReXApp {
   // <root>\afro.log, beside <root>\game\afrorecomp.exe. Play.bat passes both;
   // without them (RecompLauncher, a shortcut to the exe) use the same places.
   // --game_data_root and --log_file still win.
+  // Started by RecompLauncher (RECOMPLAUNCHER_DATA set): saves, achievements
+  // and the shader cache go in its data folder ({data}, {data}\cache) instead
+  // of Documents/afrorecomp. --user_data_root and --cache_root still win.
   void OnConfigurePaths(rex::PathConfig& paths) override {
     if (paths.game_data_root.empty()) {
       const auto data = SetupRoot() / "gamedata";
       std::error_code ec;
       if (std::filesystem::is_directory(data / "xbox2", ec)) paths.game_data_root = data;
+    }
+    const auto launcher = afro::LauncherDataDir();
+    if (!launcher.empty()) {
+      if (rex::cvar::GetFlagByName("user_data_root").empty()) paths.user_data_root = launcher;
+      if (rex::cvar::GetFlagByName("cache_root").empty()) paths.cache_root = launcher / "cache";
+      REXLOG_INFO("RecompLauncher data folder: {}", rex::path_to_utf8(launcher));
     }
   }
   void OnConfigureLogging(rex::LogConfig& config) override {

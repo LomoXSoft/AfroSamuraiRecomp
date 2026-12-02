@@ -169,7 +169,7 @@ def check_release_assets():
     mra = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mra)
     sha = "ab" * 32
-    text = mra.desktop_text("9.9.9", "afrorecomp-linux-v9.9.9.tar.gz", sha)
+    text = mra.desktop_text("9.9.9", "afrorecomp-linux-src-v9.9.9.tar.gz", sha)
     lines = text.splitlines()
     if lines[0] != "[Desktop Entry]" or "Terminal=true" not in lines or "Type=Application" not in lines:
         fail("launcher is not a terminal desktop entry")
@@ -181,7 +181,7 @@ def check_release_assets():
     for bad in ("%", "\\", "afrorecomp.exe"):
         if bad in exec_line:
             fail(f"launcher Exec contains {bad!r}")
-    url = "https://github.com/LomoXSoft/AfroSamuraiRecomp/releases/download/v9.9.9/afrorecomp-linux-v9.9.9.tar.gz"
+    url = "https://github.com/LomoXSoft/AfroSamuraiRecomp/releases/download/v9.9.9/afrorecomp-linux-src-v9.9.9.tar.gz"
     if url not in script or f'echo "{sha}  $W/$T" | sha256sum -c -' not in script:
         fail("launcher does not download the tag's tarball and check its SHA-256")
     if '--update --dir "$D"' not in script or 'read -r -p' not in script:

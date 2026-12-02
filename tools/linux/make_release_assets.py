@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build the two Linux release assets for one tag. Nothing is uploaded.
 
-  afrorecomp-linux-v<ver>.tar.gz
+  afrorecomp-linux-src-v<ver>.tar.gz
       `git archive` of the tag with LF line endings and the prefix
       afrorecomp-v<ver>/, the same files a `git clone` of that tag gives.
   AfroSamuraiRecomp-Linux-v<ver>.desktop
@@ -13,7 +13,7 @@
       its questions. It waits for
       Enter at the end so the window stays readable.
 
-usage: python3 tools/linux/make_release_assets.py --ref v0.3.13 --out <dir>
+usage: python3 tools/linux/make_release_assets.py --ref v0.3.14 --out <dir>
 """
 
 from __future__ import annotations
@@ -76,12 +76,12 @@ def desktop_text(ver: str, tarball: str, sha: str) -> str:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--ref", required=True, help="release tag, for example v0.3.13")
+    ap.add_argument("--ref", required=True, help="release tag, for example v0.3.14")
     ap.add_argument("--out", type=pathlib.Path, required=True)
     args = ap.parse_args()
     m = re.fullmatch(r"v(\d+(?:\.\d+)+)", args.ref)
     if not m:
-        fail("--ref must be a release tag like v0.3.13")
+        fail("--ref must be a release tag like v0.3.14")
     ver = m.group(1)
 
     def git(*a: str) -> bytes:
@@ -91,7 +91,7 @@ def main() -> None:
     if tag_ver != ver:
         fail(f"app/VERSION at {args.ref} is {tag_ver}")
     args.out.mkdir(parents=True, exist_ok=True)
-    tarball = f"afrorecomp-linux-v{ver}.tar.gz"
+    tarball = f"afrorecomp-linux-src-v{ver}.tar.gz"
     tar_path = args.out / tarball
     # LF everywhere, whatever this checkout's autocrlf says; .gitattributes still applies.
     git("-c", "core.autocrlf=false", "-c", "core.eol=lf", "archive", "--format=tar.gz",

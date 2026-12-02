@@ -1,9 +1,9 @@
 <#
-Build afrosetup-v<app\VERSION>.exe the way releases are built.
+Build AfroSamuraiRecomp-setup-v<app\VERSION>.exe the way releases are built.
 
 1. Export one commit with `git archive` (CRLF text files, as a Windows checkout).
 2. In that export: make_setup_art.py, then pack_setup_payload.py --out writes
-   the export as afrosetup-v<version>-files.bin, the second release asset, and
+   the export as AfroSamuraiRecomp-setup-v<version>-files.bin, the second release asset, and
    --header writes its SHA-256 to afrosetup_files.h.
 3. llvm-rc, clang++ (MSVC target, static CRT). The exe carries no source files:
    it takes the -files.bin next to it, or downloads it from the release, and
@@ -60,8 +60,8 @@ try {
 
   $version = (Get-Content (Join-Path $src 'app\VERSION') -TotalCount 1).Trim()
   if ($version -notmatch '^\d+(\.\d+)+$') { throw "app\VERSION is not a dotted number: $version" }
-  $name = "afrosetup-v$version.exe"
-  $filesName = "afrosetup-v${version}-files.bin"
+  $name = "AfroSamuraiRecomp-setup-v$version.exe"
+  $filesName = "AfroSamuraiRecomp-setup-v${version}-files.bin"
 
   Push-Location (Join-Path $src 'tools')
   try {

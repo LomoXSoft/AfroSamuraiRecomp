@@ -1,7 +1,7 @@
 // Download and hash helpers for the graphical setup (Windows only).
 //
 // Since 0.3.10 the setup exe carries no source files. They are a separate
-// release asset (afrosetup-v<version>-files.bin), and the setup accepts them
+// release asset (AfroSamuraiRecomp-setup-v<version>-files.bin), and the setup accepts them
 // only when their SHA-256 equals the one compiled into the exe.
 #pragma once
 

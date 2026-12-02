@@ -2,6 +2,30 @@
 
 Newest first. Versions are in `app/VERSION`.
 
+## 0.3.14 – RecompLauncher keeps saves in the game's folder
+- Started by RecompLauncher (`RECOMPLAUNCHER_DATA` set), the game keeps
+  everything it makes in the launcher's data folder, `recompdata` inside the
+  game's folder: saves (`B13EBABEBABEBABE`), achievements, the shader cache
+  (`cache`) and `afro_language.cfg`. `--user_data_root` and `--cache_root`
+  still win. Started any other way (Play.bat, shortcuts, `install.sh` under
+  Proton) nothing changes: `Documents\afrorecomp` and `game\afro_language.cfg`.
+  The game's own launcher window (language picker, **Manage saved games...**)
+  and the F1 menu use the same places. Players who used RecompLauncher before:
+  copy `Documents\afrorecomp\B13EBABEBABEBABE` and
+  `Documents\afrorecomp\achievements` into `<game folder>\recompdata`.
+- `recomplauncher.json` follows the launcher's rules (issue #8): saves
+  `{data}/B13EBABEBABEBABE` and `{data}/achievements` (no `*` in the middle of
+  a path, which the launcher never backed up), settings file
+  `{data}/afro_language.cfg`, saves folder `{data}` (the shader cache button
+  clears `{data}/cache`), logs `{install}`. No `{documents}`, no `{install}/..`,
+  no entries kept for the old places.
+- Release files renamed so the launcher and players can tell them apart: the
+  setup is `AfroSamuraiRecomp-setup-v<version>.exe` (with
+  `AfroSamuraiRecomp-setup-v<version>-files.bin`), and the Linux source archive
+  is `afrorecomp-linux-src-v<version>.tar.gz`. Setups from older releases keep
+  downloading their own `afrosetup-v<version>-files.bin`.
+- The launcher's setup step prints `recompdata` as the saves folder.
+
 ## 0.3.13 – RecompLauncher builds the game itself
 - RecompLauncher no longer runs setup programs (issue #8). Each release now
   also has `AfroSamuraiRecomp-v<version>-Windows-x64.zip` (built by
