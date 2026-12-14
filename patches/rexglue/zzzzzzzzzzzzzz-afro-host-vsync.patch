@@ -1,5 +1,5 @@
 diff --git a/src/ui/d3d12/d3d12_presenter.cpp b/src/ui/d3d12/d3d12_presenter.cpp
-index 306118e..6cf75a7 100644
+index 306118e..8854638 100644
 --- a/src/ui/d3d12/d3d12_presenter.cpp
 +++ b/src/ui/d3d12/d3d12_presenter.cpp
 @@ -10,6 +10,8 @@
@@ -11,7 +11,7 @@ index 306118e..6cf75a7 100644
  #include <climits>
  #include <cmath>
  #include <memory>
-@@ -33,6 +35,70 @@
+@@ -33,6 +35,74 @@
  REXCVAR_DEFINE_BOOL(d3d12_allow_variable_refresh_rate_and_tearing, true, "UI/D3D12",
                      "Allow variable refresh rate and tearing");
  
@@ -24,7 +24,9 @@ index 306118e..6cf75a7 100644
 +// publish the display for the executable, whose frame limiter then wakes on the
 +// display's own vertical blank instead of its own clock. Presents never wait
 +// here: the UI thread also repaints for the overlays at every refresh, and a
-+// waiting Present there would take the refreshes the guest frames need.
++// waiting Present there would take the refreshes the guest frames need. When
++// presents wait anyway (VSync forced in the driver), that is seen below, and
++// the UI then repaints only with new guest frames (presenter.cpp).
 +REXCVAR_DEFINE_BOOL(afro_host_vsync, false, "UI/D3D12",
 +                    "Sync to the display when its refresh is a multiple of 60 Hz")
 +    .lifecycle(rex::cvar::Lifecycle::kHotReload);
@@ -35,6 +37,7 @@ index 306118e..6cf75a7 100644
 +REXCVAR_DEFINE_INT32(afro_host_vsync_display, 0, "UI/D3D12",
 +                     "Read only: number n of the \\\\.\\DISPLAYn output that shows the game")
 +    .lifecycle(rex::cvar::Lifecycle::kHotReload);
++REXCVAR_DECLARE(bool, afro_ui_repaint_with_frames);  // presenter.cpp
 +REXCVAR_DEFINE_BOOL(afro_present_diag, false, "UI/D3D12",
 +                    "Log presents, new guest frames and their display refreshes every 2 s")
 +    .lifecycle(rex::cvar::Lifecycle::kHotReload);
@@ -77,12 +80,13 @@ index 306118e..6cf75a7 100644
 +// presenter.cpp: guest frames published by RefreshGuestOutput.
 +extern std::atomic<uint64_t> afro_guest_frame_serial;
 +extern std::atomic<int64_t> afro_guest_frame_qpc;
++extern std::atomic<bool> afro_present_waits;
 +}  // namespace rex::ui
 +
  namespace rex::ui::d3d12 {
  
  // Generated with `xb buildshaders`.
-@@ -1155,9 +1221,219 @@ Presenter::PaintResult D3D12Presenter::PaintAndPresentImpl(bool execute_ui_drawe
+@@ -1155,9 +1225,250 @@ Presenter::PaintResult D3D12Presenter::PaintAndPresentImpl(bool execute_ui_drawe
    // fullscreen is ever used in, the allow tearing flag must not be passed in
    // fullscreen, but DXGI fullscreen is largely unneeded with the flip
    // presentation model used in Direct3D 12).
@@ -90,12 +94,13 @@ index 306118e..6cf75a7 100644
 -      0, DXGI_PRESENT_RESTART |
 -             (paint_context_.swap_chain_allows_tearing ? DXGI_PRESENT_ALLOW_TEARING : 0));
 +  // afro: host VSync (see afro_host_vsync above). The display is checked about
-+  // once a second; its rate changes with the display mode or the monitor.
++  // once a second; its rate changes with the display mode or the monitor. Also
++  // without host VSync: the waiting-present check below needs the refresh.
 +  static AfroDisplay afro_display;
 +  static uint32_t afro_display_checks = 0;
 +  const bool afro_vsync_wanted = REXCVAR_GET(afro_host_vsync);
 +  const bool afro_diag = REXCVAR_GET(afro_present_diag);
-+  if (afro_vsync_wanted || afro_diag) {
++  {
 +    if (afro_display_checks++ % 60 == 0) {
 +      const AfroDisplay d = AfroDisplayOf(paint_context_.swap_chain.Get());
 +      if (d.hz != afro_display.hz || d.number != afro_display.number) {
@@ -197,6 +202,36 @@ index 306118e..6cf75a7 100644
 +          : paint_context_.swap_chain->Present(
 +                0, DXGI_PRESENT_RESTART |
 +                       (paint_context_.swap_chain_allows_tearing ? DXGI_PRESENT_ALLOW_TEARING : 0));
++  {
++    // afro: do presents wait for a free display refresh (VSync forced in the
++    // driver)? Counted per 120 presents: when 3 of 4 took more than 0.4 of a
++    // refresh, say so once, and the UI repaints only with new guest frames from
++    // then on (presenter.cpp, afro_ui_repaint_with_frames). It stays on: with
++    // the repaints held, presents may stop waiting.
++    static uint32_t afro_wait_n = 0, afro_wait_long = 0;
++    static double afro_wait_ms = 0;
++    const double ms =
++        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - afro_t0)
++            .count();
++    const double period_ms = 1000.0 / double(afro_display.hz ? afro_display.hz : 60);
++    afro_wait_ms += ms;
++    if (ms > 0.4 * period_ms) ++afro_wait_long;
++    if (++afro_wait_n >= 120) {
++      if (afro_wait_long * 4 >= afro_wait_n * 3 &&
++          !rex::ui::afro_present_waits.load(std::memory_order_relaxed)) {
++        rex::ui::afro_present_waits.store(true, std::memory_order_relaxed);
++        REXLOG_INFO(
++            "afro present: {} of the last {} presents waited for the display ({:.1f} ms avg, "
++            "refresh {:.1f} ms; VSync forced in the driver?): {}",
++            afro_wait_long, afro_wait_n, afro_wait_ms / afro_wait_n, period_ms,
++            REXCVAR_GET(afro_ui_repaint_with_frames)
++                ? "the overlays now repaint only with new guest frames"
++                : "afro_ui_repaint_with_frames is off, overlays keep their own repaints");
++      }
++      afro_wait_n = afro_wait_long = 0;
++      afro_wait_ms = 0;
++    }
++  }
 +  if (afro_diag) {
 +    UINT id = 0;
 +    if (SUCCEEDED(paint_context_.swap_chain->GetLastPresentCount(&id))) {
@@ -306,10 +341,18 @@ index 306118e..6cf75a7 100644
    // internally before the failure according to Jesse Natalie from the DirectX
    // Discord server.
 diff --git a/src/ui/presenter.cpp b/src/ui/presenter.cpp
-index 3b460a9..71e2949 100644
+index 3b460a9..7e0209e 100644
 --- a/src/ui/presenter.cpp
 +++ b/src/ui/presenter.cpp
-@@ -86,6 +86,17 @@ REXCVAR_DEFINE_BOOL(present_allow_overscan_cutoff, false, "UI/Presenter",
+@@ -11,6 +11,7 @@
+ 
+ #include <algorithm>
+ #include <atomic>
++#include <chrono>
+ #include <cctype>
+ #include <utility>
+ 
+@@ -86,6 +87,29 @@ REXCVAR_DEFINE_BOOL(present_allow_overscan_cutoff, false, "UI/Presenter",
                      "Allow overscan cutoff based on safe area settings")
      .lifecycle(rex::cvar::Lifecycle::kHotReload);
  
@@ -323,11 +366,23 @@ index 3b460a9..71e2949 100644
 +                    "Wake the UI thread at once for a new guest frame (even pacing)")
 +    .lifecycle(rex::cvar::Lifecycle::kHotReload);
 +REXCVAR_DECLARE(int32_t, afro_host_vsync_multiple);  // d3d12_presenter.cpp, > 0 while syncing
++REXCVAR_DECLARE(bool, afro_present_diag);            // d3d12_presenter.cpp
++// afro: when every Present waits for a free display refresh (VSync forced in
++// the driver, or a composed window while fullscreen settles), the overlays'
++// repaint at every refresh (ImGui asks for one each frame) takes refreshes of
++// its own: two of three went to repaints of the same guest frame, and the guest
++// frames, queued behind them, got every third refresh (20 FPS). Once presents
++// are seen waiting (d3d12_presenter.cpp), the UI repaints only together with
++// new guest frames while those keep coming.
++REXCVAR_DEFINE_BOOL(afro_ui_repaint_with_frames, true, "UI/Presenter",
++                    "When presents wait for the display (VSync forced in the driver), repaint "
++                    "the overlays only with new guest frames")
++    .lifecycle(rex::cvar::Lifecycle::kHotReload);
 +
  namespace {
  using GuestOutputPaintConfig = rex::ui::Presenter::GuestOutputPaintConfig;
  
-@@ -578,6 +589,12 @@ void Presenter::PaintFromUIThread(bool force_paint) {
+@@ -578,10 +602,74 @@ void Presenter::PaintFromUIThread(bool force_paint) {
    }
  }
  
@@ -336,11 +391,73 @@ index 3b460a9..71e2949 100644
 +std::atomic<uint64_t> afro_guest_frame_serial{0};
 +// afro: QueryPerformanceCounter time of the last published guest frame.
 +std::atomic<int64_t> afro_guest_frame_qpc{0};
++// afro: set by the D3D12 presenter once presents are seen waiting for the
++// display (stays set: with the UI repaints held, they may stop waiting).
++std::atomic<bool> afro_present_waits{false};
++
++namespace {
++// afro: the UI repaints only with new guest frames (afro_ui_repaint_with_frames).
++bool AfroUIRepaintWithFrames() {
++  return REXCVAR_GET(afro_ui_repaint_with_frames) &&
++         afro_present_waits.load(std::memory_order_relaxed);
++}
++// afro: a new guest frame wakes the UI thread at once.
++bool AfroPaintFramesAtOnce() {
++  return REXCVAR_GET(afro_paint_frames_at_once) || REXCVAR_GET(afro_host_vsync_multiple) > 0 ||
++         AfroUIRepaintWithFrames();
++}
++// afro: guest frames still come (one within the last 100 ms).
++bool AfroGuestFramesComing() {
++#if REX_PLATFORM_WIN32
++  const int64_t last = afro_guest_frame_qpc.load(std::memory_order_relaxed);
++  if (!last) return false;
++  LARGE_INTEGER now, freq;
++  QueryPerformanceCounter(&now);
++  QueryPerformanceFrequency(&freq);
++  return now.QuadPart - last < freq.QuadPart / 10;
++#else
++  return false;
++#endif
++}
++// afro: where the guest output thread spends a guest frame's hand-off
++// (afro_present_diag): the refresh copy, the wait for paint_mode_mutex_, and
++// the paint request or the present under it. Logged every 2 s.
++void AfroRefreshDiag(std::chrono::steady_clock::time_point t0,
++                     std::chrono::steady_clock::time_point t1,
++                     std::chrono::steady_clock::time_point t2,
++                     std::chrono::steady_clock::time_point t3) {
++  using ms = std::chrono::duration<double, std::milli>;
++  static std::chrono::steady_clock::time_point win;
++  static double sum[3] = {}, mx[3] = {};
++  static uint32_t n = 0;
++  const double v[3] = {ms(t1 - t0).count(), ms(t2 - t1).count(), ms(t3 - t2).count()};
++  for (int i = 0; i < 3; ++i) {
++    sum[i] += v[i];
++    mx[i] = std::max(mx[i], v[i]);
++  }
++  ++n;
++  if (!win.time_since_epoch().count()) win = t3;
++  if (t3 - win >= std::chrono::seconds(2)) {
++    REXLOG_INFO(
++        "afro refresh diag: {} guest frames; refresh {:.2f} ms avg {:.2f} max, wait for the "
++        "paint lock {:.2f} avg {:.2f} max, paint request/present {:.2f} avg {:.2f} max",
++        n, sum[0] / n, mx[0], sum[1] / n, mx[1], sum[2] / n, mx[2]);
++    for (int i = 0; i < 3; ++i) sum[i] = mx[i] = 0;
++    n = 0;
++    win = t3;
++  }
++}
++}  // namespace
 +
  bool Presenter::RefreshGuestOutput(
      uint32_t frontbuffer_width, uint32_t frontbuffer_height, uint32_t display_aspect_ratio_x,
      uint32_t display_aspect_ratio_y,
-@@ -645,6 +662,17 @@ bool Presenter::RefreshGuestOutput(
+     std::function<bool(GuestOutputRefreshContext& context)> refresher) {
++  const auto afro_rt0 = std::chrono::steady_clock::now();
+   GuestOutputProperties& writable_properties =
+       guest_output_properties_[guest_output_mailbox_writable_];
+   writable_properties.frontbuffer_width = frontbuffer_width;
+@@ -645,10 +733,24 @@ bool Presenter::RefreshGuestOutput(
      guest_output_mailbox_writable_ = (3 - last_acquired - guest_output_mailbox_writable_) % 3;
    }
  
@@ -356,21 +473,54 @@ index 3b460a9..71e2949 100644
 +#endif
 +
    // Trigger the presentation on the host.
++  const auto afro_rt1 = std::chrono::steady_clock::now();
++  std::chrono::steady_clock::time_point afro_rt2, afro_rt3;
    PaintResult paint_result = PaintResult::kNotPresented;
    {
-@@ -1484,6 +1512,11 @@ bool Presenter::RequestPaintOrConnectionRecoveryViaWindow(bool force_ui_thread_p
+     std::lock_guard<std::mutex> paint_mode_mutex_lock(paint_mode_mutex_);
++    afro_rt2 = std::chrono::steady_clock::now();
+     switch (paint_mode_) {
+       case PaintMode::kNone:
+         // Neither painting nor window paint requesting is accessible.
+@@ -667,6 +769,10 @@ bool Presenter::RefreshGuestOutput(
+         }
+         break;
+     }
++    afro_rt3 = std::chrono::steady_clock::now();
++  }
++  if (REXCVAR_GET(afro_present_diag)) {
++    AfroRefreshDiag(afro_rt0, afro_rt1, afro_rt2, afro_rt3);
+   }
+   // Handle GPU loss when not in the middle of the function anymore, and
+   // lifecycle management from the GPU loss callback is fine on the UI thread.
+@@ -1484,6 +1590,10 @@ bool Presenter::RequestPaintOrConnectionRecoveryViaWindow(bool force_ui_thread_p
    assert_not_null(surface_);
    if (ui_thread_paint_requested_.exchange(true, std::memory_order_relaxed)) {
      // Invalidation pending already, no need to do it twice.
 +    // afro: but a new guest frame must still skip the wait for the next blank.
-+    if (force_ui_thread_paint_tick &&
-+        (REXCVAR_GET(afro_paint_frames_at_once) || REXCVAR_GET(afro_host_vsync_multiple) > 0)) {
++    if (force_ui_thread_paint_tick && AfroPaintFramesAtOnce()) {
 +      ForceUIThreadPaintTick();
 +    }
      return false;
    }
    if (force_ui_thread_paint_tick) {
-@@ -1675,8 +1708,14 @@ void Presenter::WaitForUITickFromUIThread() {
+@@ -1661,6 +1771,15 @@ void Presenter::WaitForUITickFromUIThread() {
+     if (!AreDXGIUITicksWaitable(dxgi_ui_tick_lock)) {
+       return;
+     }
++    // afro: presents wait for the display: a UI-only repaint waits for the
++    // next new guest frame (its ForceUIThreadPaintTick ends the wait above)
++    // instead of taking a refresh of its own. Back to the refresh ticks when
++    // guest frames stop coming.
++    if (AfroUIRepaintWithFrames() && AfroGuestFramesComing()) {
++      dxgi_ui_tick_last_draw_ = dxgi_ui_tick_last_vblank_;
++      dxgi_ui_tick_signal_condition_.wait_for(dxgi_ui_tick_lock, std::chrono::milliseconds(10));
++      continue;
++    }
+     if (dxgi_ui_tick_last_vblank_ > dxgi_ui_tick_last_draw_) {
+       // If there have been multiple vblanks during the wait for some reason,
+       // next time draw the UI immediately.
+@@ -1675,8 +1794,14 @@ void Presenter::WaitForUITickFromUIThread() {
  
  void Presenter::ForceUIThreadPaintTick() {
  #if REX_PLATFORM_WIN32
@@ -381,7 +531,7 @@ index 3b460a9..71e2949 100644
 +    dxgi_ui_tick_force_requested_ = true;
 +  }
 +  // afro: wake a UI thread already waiting in WaitForUITickFromUIThread.
-+  if (REXCVAR_GET(afro_paint_frames_at_once) || REXCVAR_GET(afro_host_vsync_multiple) > 0) {
++  if (AfroPaintFramesAtOnce()) {
 +    dxgi_ui_tick_signal_condition_.notify_all();
 +  }
  #endif  // XE_PLATFORM

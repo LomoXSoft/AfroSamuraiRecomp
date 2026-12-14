@@ -1232,6 +1232,8 @@ struct HostVsync {
   bool given_up = false;
   uint32_t on_time = 0, late = 0, failed = 0;  // frames in the current fps log window
   double work_ms = 0, work_max = 0;  // vertical blank -> next frame end, same window
+  clk::time_point floor_start{};  // 10 s window of the late-frame floor
+  uint32_t floor_frames = 0, floor_late = 0;
 };
 HostVsync g_hv;
 
@@ -1291,6 +1293,8 @@ double HostVsyncWait(int frames60) {
     g_hv.given_up = false;
     g_hv.fails = 0;
     g_hv.last_wake = {};
+    g_hv.floor_start = {};
+    g_hv.floor_frames = g_hv.floor_late = 0;
     if (multiple > 0 && display > 0) g_hv.output = HostVsyncOutput(display, g_hv.period);
     g_hv.measured = g_hv.period;
     REXLOG_INFO("afro host vsync: {}",
@@ -1359,6 +1363,23 @@ double HostVsyncWait(int frames60) {
     ++g_hv.on_time;
   } else {
     ++g_hv.late;
+  }
+  // Floor: when 9 of 10 frames are late for 10 s, syncing costs more than it
+  // gives (presents held back somewhere): back to the own frame limiter, so
+  // host VSync is never worse than without it.
+  if (g_hv.floor_start.time_since_epoch().count() == 0) g_hv.floor_start = now;
+  ++g_hv.floor_frames;
+  if (passed > refreshes) ++g_hv.floor_late;
+  if (now - g_hv.floor_start >= std::chrono::seconds(10)) {
+    if (g_hv.floor_frames >= 100 && g_hv.floor_late * 10 >= g_hv.floor_frames * 9) {
+      g_hv.given_up = true;
+      rex::cvar::SetFlagByName("afro_host_vsync", "false");
+      REXLOG_WARN("afro host vsync: {} of {} frames late in the last 10 s, host VSync off, own "
+                  "frame limiter back",
+                  g_hv.floor_late, g_hv.floor_frames);
+    }
+    g_hv.floor_start = now;
+    g_hv.floor_frames = g_hv.floor_late = 0;
   }
   return passed * g_hv.measured;
 #else
