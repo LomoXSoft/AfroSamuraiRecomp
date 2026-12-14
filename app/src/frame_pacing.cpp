@@ -1388,6 +1388,23 @@ double HostVsyncWait(int frames60) {
 #endif
 }
 
+// Own frame limiter: the same frame-work figure as host VSync's (end of the
+// limiter wait -> the next frame reaches it), so both can be compared.
+struct LimiterWork {
+  clk::time_point wake{};
+  double ms = 0, max = 0;
+  uint32_t n = 0;
+};
+LimiterWork g_lw;
+
+std::string LimiterSuffix() {
+  if (!g_lw.n) return {};
+  std::string s = fmt::format("  limiter work={:.2f}ms max={:.2f}", g_lw.ms / g_lw.n, g_lw.max);
+  g_lw.ms = g_lw.max = 0;
+  g_lw.n = 0;
+  return s;
+}
+
 std::string HostVsyncSuffix() {
   if (!g_hv.on_time && !g_hv.late && !g_hv.failed) return {};
   const uint32_t frames = g_hv.on_time + g_hv.late;
@@ -1527,6 +1544,12 @@ void AfroSwapHook(PPCRegister& r31) {
     const auto period = std::chrono::duration_cast<clk::duration>(
         std::chrono::duration<double>(1.0 / cap));
     auto now = clk::now();
+    if (g_lw.wake.time_since_epoch().count()) {
+      const double ms = std::chrono::duration<double, std::milli>(now - g_lw.wake).count();
+      g_lw.ms += ms;
+      g_lw.max = std::max(g_lw.max, ms);
+      ++g_lw.n;
+    }
     if (g_next.time_since_epoch().count() == 0 || now - g_next > period * 4) g_next = now;
     while (true) {
       now = clk::now();
@@ -1538,6 +1561,9 @@ void AfroSwapHook(PPCRegister& r31) {
         std::this_thread::yield();
     }
     g_next += period;
+    g_lw.wake = clk::now();
+  } else {
+    g_lw.wake = {};
   }
   std::lock_guard lk(g_mu);
   auto now = clk::now();
@@ -1581,7 +1607,7 @@ void AfroSwapHook(PPCRegister& r31) {
           Experimental60() ? (REXCVAR_GET(afro_dt_mode) == "fixed60" ? "fixed60" : "dynamic")
                            : "retail",
           REXCVAR_GET(afro_present_interval), seen < 0 ? -1 : seen, TickModeName(), cap,
-          m0, m1, m2, m3, m4, InvulnFpsSuffix() + HostVsyncSuffix());
+          m0, m1, m2, m3, m4, InvulnFpsSuffix() + HostVsyncSuffix() + LimiterSuffix());
     }
     if (REXCVAR_GET(afro_cine_diag)) UpdDiagFlush(InCutscene());
     g_win_frames = 0;
