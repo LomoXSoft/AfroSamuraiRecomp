@@ -262,10 +262,28 @@ index 306118e..738eaf0 100644
    // internally before the failure according to Jesse Natalie from the DirectX
    // Discord server.
 diff --git a/src/ui/presenter.cpp b/src/ui/presenter.cpp
-index 3b460a9..aae97cf 100644
+index 3b460a9..e200c73 100644
 --- a/src/ui/presenter.cpp
 +++ b/src/ui/presenter.cpp
-@@ -578,6 +578,12 @@ void Presenter::PaintFromUIThread(bool force_paint) {
+@@ -86,6 +86,17 @@ REXCVAR_DEFINE_BOOL(present_allow_overscan_cutoff, false, "UI/Presenter",
+                     "Allow overscan cutoff based on safe area settings")
+     .lifecycle(rex::cvar::Lifecycle::kHotReload);
+ 
++// afro: paint a new guest frame at once. ForceUIThreadPaintTick only set a flag
++// and never woke the UI thread, which waits for the next vertical blank at
++// every refresh while the overlays repaint (and a new frame's request was
++// dropped while an overlay repaint was pending). So a new frame was painted at
++// the next blank most of the time and at once only sometimes, depending on a
++// race: frames landed in uneven display refreshes. On with afro_host_vsync.
++REXCVAR_DEFINE_BOOL(afro_paint_frames_at_once, false, "UI/Presenter",
++                    "Wake the UI thread at once for a new guest frame (even pacing)")
++    .lifecycle(rex::cvar::Lifecycle::kHotReload);
++REXCVAR_DECLARE(bool, afro_host_vsync);  // d3d12_presenter.cpp
++
+ namespace {
+ using GuestOutputPaintConfig = rex::ui::Presenter::GuestOutputPaintConfig;
+ 
+@@ -578,6 +589,12 @@ void Presenter::PaintFromUIThread(bool force_paint) {
    }
  }
  
@@ -278,7 +296,7 @@ index 3b460a9..aae97cf 100644
  bool Presenter::RefreshGuestOutput(
      uint32_t frontbuffer_width, uint32_t frontbuffer_height, uint32_t display_aspect_ratio_x,
      uint32_t display_aspect_ratio_y,
-@@ -645,6 +651,17 @@ bool Presenter::RefreshGuestOutput(
+@@ -645,6 +662,17 @@ bool Presenter::RefreshGuestOutput(
      guest_output_mailbox_writable_ = (3 - last_acquired - guest_output_mailbox_writable_) % 3;
    }
  
@@ -296,3 +314,32 @@ index 3b460a9..aae97cf 100644
    // Trigger the presentation on the host.
    PaintResult paint_result = PaintResult::kNotPresented;
    {
+@@ -1484,6 +1512,11 @@ bool Presenter::RequestPaintOrConnectionRecoveryViaWindow(bool force_ui_thread_p
+   assert_not_null(surface_);
+   if (ui_thread_paint_requested_.exchange(true, std::memory_order_relaxed)) {
+     // Invalidation pending already, no need to do it twice.
++    // afro: but a new guest frame must still skip the wait for the next blank.
++    if (force_ui_thread_paint_tick &&
++        (REXCVAR_GET(afro_paint_frames_at_once) || REXCVAR_GET(afro_host_vsync))) {
++      ForceUIThreadPaintTick();
++    }
+     return false;
+   }
+   if (force_ui_thread_paint_tick) {
+@@ -1675,8 +1708,14 @@ void Presenter::WaitForUITickFromUIThread() {
+ 
+ void Presenter::ForceUIThreadPaintTick() {
+ #if REX_PLATFORM_WIN32
+-  std::scoped_lock<std::mutex> dxgi_ui_tick_lock(dxgi_ui_tick_mutex_);
+-  dxgi_ui_tick_force_requested_ = true;
++  {
++    std::scoped_lock<std::mutex> dxgi_ui_tick_lock(dxgi_ui_tick_mutex_);
++    dxgi_ui_tick_force_requested_ = true;
++  }
++  // afro: wake a UI thread already waiting in WaitForUITickFromUIThread.
++  if (REXCVAR_GET(afro_paint_frames_at_once) || REXCVAR_GET(afro_host_vsync)) {
++    dxgi_ui_tick_signal_condition_.notify_all();
++  }
+ #endif  // XE_PLATFORM
+ }
+ 
