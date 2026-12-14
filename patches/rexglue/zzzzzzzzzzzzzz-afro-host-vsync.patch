@@ -1,5 +1,5 @@
 diff --git a/src/ui/d3d12/d3d12_presenter.cpp b/src/ui/d3d12/d3d12_presenter.cpp
-index 306118e..531dfbf 100644
+index 306118e..738eaf0 100644
 --- a/src/ui/d3d12/d3d12_presenter.cpp
 +++ b/src/ui/d3d12/d3d12_presenter.cpp
 @@ -10,6 +10,8 @@
@@ -11,7 +11,7 @@ index 306118e..531dfbf 100644
  #include <climits>
  #include <cmath>
  #include <memory>
-@@ -33,6 +35,69 @@
+@@ -33,6 +35,70 @@
  REXCVAR_DEFINE_BOOL(d3d12_allow_variable_refresh_rate_and_tearing, true, "UI/D3D12",
                      "Allow variable refresh rate and tearing");
  
@@ -76,12 +76,13 @@ index 306118e..531dfbf 100644
 +namespace rex::ui {
 +// presenter.cpp: guest frames published by RefreshGuestOutput.
 +extern std::atomic<uint64_t> afro_guest_frame_serial;
++extern std::atomic<int64_t> afro_guest_frame_qpc;
 +}  // namespace rex::ui
 +
  namespace rex::ui::d3d12 {
  
  // Generated with `xb buildshaders`.
-@@ -1155,9 +1220,151 @@ Presenter::PaintResult D3D12Presenter::PaintAndPresentImpl(bool execute_ui_drawe
+@@ -1155,9 +1221,175 @@ Presenter::PaintResult D3D12Presenter::PaintAndPresentImpl(bool execute_ui_drawe
    // fullscreen is ever used in, the allow tearing flag must not be passed in
    // fullscreen, but DXGI fullscreen is largely unneeded with the flip
    // presentation model used in Direct3D 12).
@@ -124,6 +125,8 @@ index 306118e..531dfbf 100644
 +  static uint64_t afro_last_serial = 0;
 +  const uint64_t afro_serial = afro_guest_frame_serial.load(std::memory_order_relaxed);
 +  int64_t afro_slot = -1;
++  double afro_phase = -1;       // where in the refresh this present falls (0-1)
++  double afro_latency_ms = -1;  // guest frame published -> this present
 +  if (afro_diag && afro_serial != afro_last_serial) {
 +    static double period_qpc = 0;
 +    static UINT ref_count = 0;
@@ -146,8 +149,13 @@ index 306118e..531dfbf 100644
 +          period_qpc > 0 ? period_qpc
 +                         : (afro_display.hz ? double(freq.QuadPart) / afro_display.hz : 0);
 +      if (period > 0 && now_qpc.QuadPart >= st.SyncQPCTime.QuadPart) {
-+        afro_slot = int64_t(st.SyncRefreshCount) +
-+                    int64_t((now_qpc.QuadPart - st.SyncQPCTime.QuadPart) / period);
++        const double since = double(now_qpc.QuadPart - st.SyncQPCTime.QuadPart) / period;
++        afro_slot = int64_t(st.SyncRefreshCount) + int64_t(since);
++        afro_phase = since - std::floor(since);
++      }
++      const int64_t published = afro_guest_frame_qpc.load(std::memory_order_relaxed);
++      if (published && now_qpc.QuadPart >= published) {
++        afro_latency_ms = double(now_qpc.QuadPart - published) * 1000.0 / double(freq.QuadPart);
 +      }
 +    }
 +  }
@@ -169,6 +177,9 @@ index 306118e..531dfbf 100644
 +    static uint32_t n = 0, fresh = 0, repaints = 0;
 +    static uint64_t never_painted = 0;
 +    static uint32_t gaps[5] = {};
++    static uint32_t phases[10] = {};
++    static double lat_sum = 0, lat_max = 0;
++    static uint32_t lat_n = 0;
 +    static int64_t last_slot = -1;
 +    static UINT stat_present = 0, stat_sync = 0;
 +    static bool stat_ok = false;
@@ -179,6 +190,12 @@ index 306118e..531dfbf 100644
 +        never_painted += afro_serial - afro_last_serial - 1;
 +      }
 +      ++fresh;
++      if (afro_phase >= 0) ++phases[std::min(int(afro_phase * 10), 9)];
++      if (afro_latency_ms >= 0) {
++        lat_sum += afro_latency_ms;
++        lat_max = std::max(lat_max, afro_latency_ms);
++        ++lat_n;
++      }
 +      if (afro_slot >= 0 && last_slot >= 0 && afro_slot >= last_slot) {
 +        ++gaps[std::min<int64_t>(afro_slot - last_slot, 4)];
 +      }
@@ -222,6 +239,14 @@ index 306118e..531dfbf 100644
 +          "Hz; {}",
 +          n, fresh, repaints, never_painted, gaps[0], gaps[1], gaps[2], gaps[3], gaps[4],
 +          sum_ms / n, min_ms, max_ms, block_ms / (n + 1), afro_multiple, afro_display.hz, stats);
++      REXLOG_INFO(
++          "afro present diag: new frames by tenth of the refresh {} {} {} {} {} {} {} {} {} {}; "
++          "guest frame to present {:.2f} ms avg, {:.2f} max",
++          phases[0], phases[1], phases[2], phases[3], phases[4], phases[5], phases[6], phases[7],
++          phases[8], phases[9], lat_n ? lat_sum / lat_n : 0.0, lat_max);
++      for (uint32_t& ph : phases) ph = 0;
++      lat_sum = lat_max = 0;
++      lat_n = 0;
 +      sum_ms = 0;
 +      min_ms = 1e9;
 +      max_ms = 0;
@@ -237,27 +262,36 @@ index 306118e..531dfbf 100644
    // internally before the failure according to Jesse Natalie from the DirectX
    // Discord server.
 diff --git a/src/ui/presenter.cpp b/src/ui/presenter.cpp
-index 3b460a9..7fffc81 100644
+index 3b460a9..aae97cf 100644
 --- a/src/ui/presenter.cpp
 +++ b/src/ui/presenter.cpp
-@@ -578,6 +578,10 @@ void Presenter::PaintFromUIThread(bool force_paint) {
+@@ -578,6 +578,12 @@ void Presenter::PaintFromUIThread(bool force_paint) {
    }
  }
  
 +// afro: guest frames published by RefreshGuestOutput (read by the D3D12
 +// presenter's host VSync diagnostics).
 +std::atomic<uint64_t> afro_guest_frame_serial{0};
++// afro: QueryPerformanceCounter time of the last published guest frame.
++std::atomic<int64_t> afro_guest_frame_qpc{0};
 +
  bool Presenter::RefreshGuestOutput(
      uint32_t frontbuffer_width, uint32_t frontbuffer_height, uint32_t display_aspect_ratio_x,
      uint32_t display_aspect_ratio_y,
-@@ -645,6 +649,10 @@ bool Presenter::RefreshGuestOutput(
+@@ -645,6 +651,17 @@ bool Presenter::RefreshGuestOutput(
      guest_output_mailbox_writable_ = (3 - last_acquired - guest_output_mailbox_writable_) % 3;
    }
  
 +  // afro: count published guest frames, so the D3D12 presenter can tell a
 +  // paint with a new guest frame from a repaint for the UI (afro_present_diag).
 +  afro_guest_frame_serial.fetch_add(1, std::memory_order_relaxed);
++#if REX_PLATFORM_WIN32
++  {
++    LARGE_INTEGER qpc;
++    QueryPerformanceCounter(&qpc);
++    afro_guest_frame_qpc.store(qpc.QuadPart, std::memory_order_relaxed);
++  }
++#endif
 +
    // Trigger the presentation on the host.
    PaintResult paint_result = PaintResult::kNotPresented;

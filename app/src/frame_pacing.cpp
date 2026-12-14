@@ -1230,6 +1230,7 @@ struct HostVsync {
   int fails = 0;
   bool given_up = false;
   uint32_t on_time = 0, late = 0, failed = 0;  // frames in the current fps log window
+  double work_ms = 0, work_max = 0;  // vertical blank -> next frame end, same window
 };
 HostVsync g_hv;
 
@@ -1304,6 +1305,12 @@ double HostVsyncWait(int frames60) {
   }
   const int refreshes = multiple * frames60;
   const bool have_last = g_hv.last_wake.time_since_epoch().count() != 0;
+  if (have_last) {
+    const double ms =
+        std::chrono::duration<double, std::milli>(clk::now() - g_hv.last_wake).count();
+    g_hv.work_ms += ms;
+    g_hv.work_max = std::max(g_hv.work_max, ms);
+  }
   const auto target = g_hv.last_wake + std::chrono::duration_cast<clk::duration>(
                                            std::chrono::duration<double>((refreshes - 0.5) *
                                                                          g_hv.period));
@@ -1350,9 +1357,12 @@ double HostVsyncWait(int frames60) {
 
 std::string HostVsyncSuffix() {
   if (!g_hv.on_time && !g_hv.late && !g_hv.failed) return {};
-  std::string s = fmt::format("  host_vsync on_time={} late={} failed={}", g_hv.on_time,
-                              g_hv.late, g_hv.failed);
+  const uint32_t frames = g_hv.on_time + g_hv.late;
+  std::string s = fmt::format("  host_vsync on_time={} late={} failed={} work={:.2f}ms max={:.2f}",
+                              g_hv.on_time, g_hv.late, g_hv.failed,
+                              frames ? g_hv.work_ms / frames : 0.0, g_hv.work_max);
   g_hv.on_time = g_hv.late = g_hv.failed = 0;
+  g_hv.work_ms = g_hv.work_max = 0;
   return s;
 }
 }  // namespace
