@@ -1,5 +1,5 @@
 diff --git a/src/ui/d3d12/d3d12_presenter.cpp b/src/ui/d3d12/d3d12_presenter.cpp
-index 306118e..738eaf0 100644
+index 306118e..6cf75a7 100644
 --- a/src/ui/d3d12/d3d12_presenter.cpp
 +++ b/src/ui/d3d12/d3d12_presenter.cpp
 @@ -10,6 +10,8 @@
@@ -82,7 +82,7 @@ index 306118e..738eaf0 100644
  namespace rex::ui::d3d12 {
  
  // Generated with `xb buildshaders`.
-@@ -1155,9 +1221,175 @@ Presenter::PaintResult D3D12Presenter::PaintAndPresentImpl(bool execute_ui_drawe
+@@ -1155,9 +1221,219 @@ Presenter::PaintResult D3D12Presenter::PaintAndPresentImpl(bool execute_ui_drawe
    // fullscreen is ever used in, the allow tearing flag must not be passed in
    // fullscreen, but DXGI fullscreen is largely unneeded with the flip
    // presentation model used in Direct3D 12).
@@ -159,6 +159,37 @@ index 306118e..738eaf0 100644
 +      }
 +    }
 +  }
++  // Display side (diag): the frame statistics name the last present that
++  // reached the screen and the refresh it appeared at. Presents are mapped to
++  // guest frames through a small ring (present id -> guest frame).
++  struct AfroShown {
++    UINT id = 0;
++    uint64_t serial = 0;
++  };
++  static AfroShown afro_ring[64];
++  static UINT afro_shown_id = 0;
++  static uint64_t afro_shown_serial = 0;
++  static UINT afro_shown_refresh = 0;
++  static uint32_t afro_screen_gaps[5] = {};
++  static uint64_t afro_never_shown = 0;
++  if (afro_diag) {
++    DXGI_FRAME_STATISTICS st = {};
++    if (SUCCEEDED(paint_context_.swap_chain->GetFrameStatistics(&st)) &&
++        st.PresentCount != afro_shown_id) {
++      afro_shown_id = st.PresentCount;
++      const AfroShown& e = afro_ring[st.PresentCount % 64];
++      if (e.id == st.PresentCount && e.serial != afro_shown_serial) {
++        if (afro_shown_serial && e.serial > afro_shown_serial) {
++          if (e.serial > afro_shown_serial + 1) afro_never_shown += e.serial - afro_shown_serial - 1;
++          if (st.PresentRefreshCount >= afro_shown_refresh) {
++            ++afro_screen_gaps[std::min<UINT>(st.PresentRefreshCount - afro_shown_refresh, 4)];
++          }
++        }
++        afro_shown_serial = e.serial;
++        afro_shown_refresh = st.PresentRefreshCount;
++      }
++    }
++  }
 +  const auto afro_t0 = std::chrono::steady_clock::now();
 +  HRESULT present_result =
 +      afro_multiple
@@ -166,6 +197,12 @@ index 306118e..738eaf0 100644
 +          : paint_context_.swap_chain->Present(
 +                0, DXGI_PRESENT_RESTART |
 +                       (paint_context_.swap_chain_allows_tearing ? DXGI_PRESENT_ALLOW_TEARING : 0));
++  if (afro_diag) {
++    UINT id = 0;
++    if (SUCCEEDED(paint_context_.swap_chain->GetLastPresentCount(&id))) {
++      afro_ring[id % 64] = {id, afro_serial};
++    }
++  }
 +  if (afro_diag) {
 +    // Every 2 s: presents, how many carried a new guest frame (the rest are UI
 +    // repaints of the same frame), guest frames that were never painted, and
@@ -239,6 +276,13 @@ index 306118e..738eaf0 100644
 +          "Hz; {}",
 +          n, fresh, repaints, never_painted, gaps[0], gaps[1], gaps[2], gaps[3], gaps[4],
 +          sum_ms / n, min_ms, max_ms, block_ms / (n + 1), afro_multiple, afro_display.hz, stats);
++      REXLOG_INFO(
++          "afro present diag: on screen, refreshes between new guest frames 0:{} 1:{} 2:{} 3:{} "
++          "4+:{}; {} guest frames never shown",
++          afro_screen_gaps[0], afro_screen_gaps[1], afro_screen_gaps[2], afro_screen_gaps[3],
++          afro_screen_gaps[4], afro_never_shown);
++      for (uint32_t& g : afro_screen_gaps) g = 0;
++      afro_never_shown = 0;
 +      REXLOG_INFO(
 +          "afro present diag: new frames by tenth of the refresh {} {} {} {} {} {} {} {} {} {}; "
 +          "guest frame to present {:.2f} ms avg, {:.2f} max",
