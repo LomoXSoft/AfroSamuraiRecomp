@@ -1210,6 +1210,33 @@ void AspectScreenTick() {
   REXLOG_INFO("afro aspect: {} ({})", want ? "16:9 screen" : "wide picture",
               want ? (movie ? "movie" : "start-up logos") : "back");
 }
+
+// Host VSync (afro_host_vsync, D3D12 presenter patch zzzzzzzzzzzzzz-afro-host-vsync):
+// tells the presenter how many 60 Hz refreshes this frame takes (1 at 60 FPS, 2
+// at 30), and returns true while the presenter waits for the display. Then the
+// display paces the frames and the own frame limiter must stay out of the way,
+// or its clock drifts against the display again. The cvars live in the
+// presenter, so they are read by name; false when the runtime has no such cvar.
+bool HostVsyncFrame(int frames) {
+  static const bool known = rex::cvar::GetFlagInfo("afro_host_vsync_interval") != nullptr;
+  if (!known) return false;
+  static int sent = 0;
+  if (frames != sent) {
+    sent = frames;
+    rex::cvar::SetFlagByName("afro_host_vsync_frames", frames == 2 ? "2" : "1");
+  }
+  const int interval = rex::cvar::Query<int32_t>("afro_host_vsync_interval");
+  static int logged = -1;
+  if (interval != logged) {
+    logged = interval;
+    REXLOG_INFO("afro host vsync: {}", interval > 0
+                                           ? fmt::format("display paces the frames (interval {}), "
+                                                         "own frame limiter off",
+                                                         interval)
+                                           : std::string("not syncing, own frame limiter in use"));
+  }
+  return interval > 0;
+}
 }  // namespace
 
 
@@ -1327,6 +1354,7 @@ void AfroSwapHook(PPCRegister& r31) {
   const bool guest_vsync =
       !rex::cvar::GetFlagInfo("vsync") || rex::cvar::Query<bool>("vsync");
   if (!guest_vsync && EffectiveInterval() >= 2 && (cap <= 0 || cap > 30)) cap = 30;
+  if (HostVsyncFrame(EffectiveInterval() >= 2 ? 2 : 1)) cap = 0;
   if (cap > 0) {
     const auto period = std::chrono::duration_cast<clk::duration>(
         std::chrono::duration<double>(1.0 / cap));

@@ -1,0 +1,164 @@
+diff --git a/src/ui/d3d12/d3d12_presenter.cpp b/src/ui/d3d12/d3d12_presenter.cpp
+--- a/src/ui/d3d12/d3d12_presenter.cpp
++++ b/src/ui/d3d12/d3d12_presenter.cpp
+@@ -10,6 +10,7 @@
+  */
+ 
+ #include <algorithm>
++#include <chrono>
+ #include <climits>
+ #include <cmath>
+ #include <memory>
+@@ -33,6 +34,52 @@
+ REXCVAR_DEFINE_BOOL(d3d12_allow_variable_refresh_rate_and_tearing, true, "UI/D3D12",
+                     "Allow variable refresh rate and tearing");
+ 
++// afro: host VSync. The presenter normally never waits for the display
++// (Present(0), see PaintAndPresent), so the game paces its frames with its own
++// CPU timer, which drifts against the display (repeated frames when VSync is
++// forced in the driver, tearing otherwise). With afro_host_vsync on and a
++// display refresh that is a whole multiple of 60 Hz, present with a sync
++// interval of refresh/60 * afro_host_vsync_frames so the display is the only
++// clock; the blocking Present holds the guest back. The interval in use (0 =
++// not syncing) is written to afro_host_vsync_interval for the executable, which
++// then stops its own frame limiter.
++REXCVAR_DEFINE_BOOL(afro_host_vsync, false, "UI/D3D12",
++                    "Wait for the display when its refresh is a multiple of 60 Hz")
++    .lifecycle(rex::cvar::Lifecycle::kHotReload);
++REXCVAR_DEFINE_INT32(afro_host_vsync_frames, 1, "UI/D3D12",
++                     "Display refreshes per guest frame at 60 Hz (1 = 60 FPS, 2 = 30 FPS)")
++    .lifecycle(rex::cvar::Lifecycle::kHotReload);
++REXCVAR_DEFINE_INT32(afro_host_vsync_interval, 0, "UI/D3D12",
++                     "Read only: sync interval in use by afro_host_vsync (0 = not syncing)")
++    .lifecycle(rex::cvar::Lifecycle::kHotReload);
++REXCVAR_DEFINE_BOOL(afro_present_diag, false, "UI/D3D12",
++                    "Log present times and repeated display refreshes every 2 s")
++    .lifecycle(rex::cvar::Lifecycle::kHotReload);
++
++namespace {
++// Current refresh rate of the display that shows the swap chain, 0 if unknown.
++// EnumDisplaySettings gives whole Hz (59 for 59.94).
++uint32_t AfroDisplayHz(IDXGISwapChain3* swap_chain) {
++  Microsoft::WRL::ComPtr<IDXGIOutput> output;
++  if (!swap_chain || FAILED(swap_chain->GetContainingOutput(&output))) return 0;
++  DXGI_OUTPUT_DESC desc;
++  if (FAILED(output->GetDesc(&desc))) return 0;
++  DEVMODEW mode = {};
++  mode.dmSize = sizeof(mode);
++  if (!EnumDisplaySettingsW(desc.DeviceName, ENUM_CURRENT_SETTINGS, &mode)) return 0;
++  return mode.dmDisplayFrequency > 1 ? mode.dmDisplayFrequency : 0;
++}
++
++// Refreshes per 60 Hz frame (1 at 60 Hz, 2 at 120 Hz), 0 when the refresh is
++// not a whole multiple of 60 (75, 144, 165 Hz: VSync cannot keep 60 even there).
++uint32_t AfroRefreshMultiple(uint32_t hz) {
++  const uint32_t m = (hz + 30) / 60;
++  if (m < 1 || m > 4) return 0;
++  const int32_t off = int32_t(hz) - int32_t(60 * m);
++  return (off >= -1 && off <= 1) ? m : 0;
++}
++}  // namespace
++
+ namespace rex::ui::d3d12 {
+ 
+ // Generated with `xb buildshaders`.
+@@ -1155,9 +1202,96 @@
+   // fullscreen is ever used in, the allow tearing flag must not be passed in
+   // fullscreen, but DXGI fullscreen is largely unneeded with the flip
+   // presentation model used in Direct3D 12).
+-  HRESULT present_result = paint_context_.swap_chain->Present(
+-      0, DXGI_PRESENT_RESTART |
+-             (paint_context_.swap_chain_allows_tearing ? DXGI_PRESENT_ALLOW_TEARING : 0));
++  // afro: host VSync (see afro_host_vsync above). The display rate is checked
++  // about once a second; it changes with the display mode or the monitor.
++  static uint32_t afro_hz = 0;
++  static uint32_t afro_hz_checks = 0;
++  const bool afro_vsync_wanted = REXCVAR_GET(afro_host_vsync);
++  if (afro_vsync_wanted || REXCVAR_GET(afro_present_diag)) {
++    if (afro_hz_checks++ % 60 == 0) {
++      const uint32_t hz = AfroDisplayHz(paint_context_.swap_chain.Get());
++      if (hz != afro_hz) {
++        REXLOG_INFO("afro host vsync: display refresh {} Hz ({})", hz,
++                    AfroRefreshMultiple(hz) ? "a multiple of 60, can sync"
++                                            : "not a multiple of 60, own frame timer stays");
++        afro_hz = hz;
++      }
++    }
++  }
++  uint32_t afro_interval = 0;
++  if (afro_vsync_wanted) {
++    const int32_t frames = std::clamp(REXCVAR_GET(afro_host_vsync_frames), 1, 2);
++    afro_interval = AfroRefreshMultiple(afro_hz) * uint32_t(frames);
++    if (afro_interval > 4) afro_interval = 0;
++  }
++  if (REXCVAR_GET(afro_host_vsync_interval) != int32_t(afro_interval)) {
++    REXLOG_INFO("afro host vsync: sync interval {}", afro_interval);
++    REXCVAR_SET(afro_host_vsync_interval, int32_t(afro_interval));
++  }
++  // Sync interval > 0 must not pass ALLOW_TEARING, and RESTART would drop the
++  // queued frames that keep the pacing even.
++  const auto afro_t0 = std::chrono::steady_clock::now();
++  HRESULT present_result =
++      afro_interval
++          ? paint_context_.swap_chain->Present(afro_interval, 0)
++          : paint_context_.swap_chain->Present(
++                0, DXGI_PRESENT_RESTART |
++                       (paint_context_.swap_chain_allows_tearing ? DXGI_PRESENT_ALLOW_TEARING : 0));
++  if (REXCVAR_GET(afro_present_diag)) {
++    // Every 2 s: present-to-present times, time blocked in Present, and from
++    // the frame statistics how many display refreshes passed per present
++    // (refreshes - presents = refreshes that showed a frame again).
++    static std::chrono::steady_clock::time_point last, win_start;
++    static double sum_ms = 0, min_ms = 1e9, max_ms = 0, block_ms = 0;
++    static uint32_t n = 0, slow = 0;
++    static UINT stat_present = 0, stat_sync = 0;
++    static bool stat_ok = false;
++    const auto now = std::chrono::steady_clock::now();
++    block_ms += std::chrono::duration<double, std::milli>(now - afro_t0).count();
++    if (last.time_since_epoch().count()) {
++      const double ms = std::chrono::duration<double, std::milli>(now - last).count();
++      sum_ms += ms;
++      min_ms = std::min(min_ms, ms);
++      max_ms = std::max(max_ms, ms);
++      if (afro_hz && ms > 1500.0 / afro_hz) ++slow;  // longer than 1.5 refreshes
++      ++n;
++    } else {
++      win_start = now;
++    }
++    last = now;
++    if (now - win_start >= std::chrono::seconds(2) && n) {
++      DXGI_FRAME_STATISTICS st = {};
++      const HRESULT sr = paint_context_.swap_chain->GetFrameStatistics(&st);
++      std::string stats = "frame statistics unavailable";
++      if (SUCCEEDED(sr)) {
++        if (stat_ok) {
++          const UINT presents = st.PresentCount - stat_present;
++          const UINT refreshes = st.SyncRefreshCount - stat_sync;
++          stats = fmt::format("{} presents shown over {} refreshes (repeated {})", presents,
++                              refreshes, refreshes > presents ? refreshes - presents : 0);
++        } else {
++          stats = "frame statistics start";
++        }
++        stat_present = st.PresentCount;
++        stat_sync = st.SyncRefreshCount;
++        stat_ok = true;
++      } else {
++        stats = fmt::format("frame statistics hr=0x{:08X}", uint32_t(sr));
++        stat_ok = false;
++      }
++      REXLOG_INFO(
++          "afro present diag: {} presents, {:.2f} ms avg ({:.2f}-{:.2f}), {} over 1.5 "
++          "refreshes, {:.2f} ms avg in Present, interval {}, display {} Hz; {}",
++          n, sum_ms / n, min_ms, max_ms, slow, block_ms / (n + 1), afro_interval, afro_hz, stats);
++      sum_ms = 0;
++      min_ms = 1e9;
++      max_ms = 0;
++      block_ms = 0;
++      n = 0;
++      slow = 0;
++      win_start = now;
++    }
++  }
+   // Even if presentation has failed, work might have been enqueued anyway
+   // internally before the failure according to Jesse Natalie from the DirectX
+   // Discord server.
