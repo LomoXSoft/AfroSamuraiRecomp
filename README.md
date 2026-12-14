@@ -151,6 +151,10 @@ of the whole game.
   0.0.14 `afro-xma-frameless-chain` runtime patches).
 - Known issues (also apply at Original unless noted):
   - At 60 FPS, scenes that show two camera views at once can still drop below 60.
+  - Two places break at 60 FPS only (player report, not reproduced yet): the
+    fourth enemy in the Lowdown East Pass pit fight stays up, and cutting the
+    elevator on the large bridge in the next level crashes the game. Switch
+    **Frame rate** to 30 for those parts.
   - Tested: the headband looked correct in play of 0.1.1. Other black textures are not claimed fixed.
   - Occasional odd audio.
   - If two tutorial prompts appear at once, the first one can stay stuck on screen

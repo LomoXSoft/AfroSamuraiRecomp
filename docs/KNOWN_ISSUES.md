@@ -6,6 +6,12 @@ the Git history and the release notes in `docs/releases/`.
 
 ## Game
 - At 60 FPS, scenes that show two camera views at once can still drop below 60.
+- Two places break at 60 FPS only (player report, v0.3.14; not reproduced yet).
+  Switch **Frame rate** to 30 for that part, then back to 60:
+  - Lowdown East Pass, the fight after the second arm comes down: the fourth
+    enemy stays up instead of jumping down into the pit, so the game cannot go on.
+  - The level after it, on the very large bridge: cutting the elevator crashes
+    the game.
 - The headband looked correct in play since 0.1.1. Other black textures are not
   claimed fixed.
 - Occasional odd audio.
