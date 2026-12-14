@@ -1226,6 +1226,7 @@ struct HostVsync {
   int display = 0;
   int multiple = 0;
   double period = 0;  // seconds per refresh
+  double measured = 0;  // seconds per refresh, measured from the waits (59.94 Hz shows as 60)
   clk::time_point last_wake{};
   int fails = 0;
   bool given_up = false;
@@ -1291,6 +1292,7 @@ double HostVsyncWait(int frames60) {
     g_hv.fails = 0;
     g_hv.last_wake = {};
     if (multiple > 0 && display > 0) g_hv.output = HostVsyncOutput(display, g_hv.period);
+    g_hv.measured = g_hv.period;
     REXLOG_INFO("afro host vsync: {}",
                 multiple <= 0 ? std::string("off, own frame limiter in use")
                 : g_hv.output
@@ -1330,8 +1332,10 @@ double HostVsyncWait(int frames60) {
     g_hv.last_wake = {};
     if (++g_hv.fails >= 30) {
       g_hv.given_up = true;
-      REXLOG_WARN("afro host vsync: vertical blank waits do not work here, own frame limiter "
-                  "back");
+      // Back to the normal present too (tearing allowed, no sync).
+      rex::cvar::SetFlagByName("afro_host_vsync", "false");
+      REXLOG_WARN("afro host vsync: vertical blank waits do not work here, host VSync off, own "
+                  "frame limiter back");
     }
     return 0;
   }
@@ -1342,13 +1346,21 @@ double HostVsyncWait(int frames60) {
         1, int(std::lround(std::chrono::duration<double>(now - g_hv.last_wake).count() /
                            g_hv.period)));
   }
+  if (have_last) {
+    // The real refresh period (a "60 Hz" display may run at 59.94), so game
+    // time keeps up with the clock and the audio.
+    const double per =
+        std::chrono::duration<double>(now - g_hv.last_wake).count() / passed;
+    if (per > g_hv.period * 0.97 && per < g_hv.period * 1.03)
+      g_hv.measured += (per - g_hv.measured) / 128.0;
+  }
   g_hv.last_wake = now;
   if (passed <= refreshes) {
     ++g_hv.on_time;
   } else {
     ++g_hv.late;
   }
-  return passed / (60.0 * multiple);
+  return passed * g_hv.measured;
 #else
   (void)frames60;
   return 0;
@@ -1358,9 +1370,10 @@ double HostVsyncWait(int frames60) {
 std::string HostVsyncSuffix() {
   if (!g_hv.on_time && !g_hv.late && !g_hv.failed) return {};
   const uint32_t frames = g_hv.on_time + g_hv.late;
-  std::string s = fmt::format("  host_vsync on_time={} late={} failed={} work={:.2f}ms max={:.2f}",
-                              g_hv.on_time, g_hv.late, g_hv.failed,
-                              frames ? g_hv.work_ms / frames : 0.0, g_hv.work_max);
+  std::string s = fmt::format(
+      "  host_vsync on_time={} late={} failed={} work={:.2f}ms max={:.2f} refresh={:.3f}Hz",
+      g_hv.on_time, g_hv.late, g_hv.failed, frames ? g_hv.work_ms / frames : 0.0, g_hv.work_max,
+      g_hv.measured > 0 ? 1.0 / g_hv.measured : 0.0);
   g_hv.on_time = g_hv.late = g_hv.failed = 0;
   g_hv.work_ms = g_hv.work_max = 0;
   return s;

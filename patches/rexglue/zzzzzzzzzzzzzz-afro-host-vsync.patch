@@ -306,7 +306,7 @@ index 306118e..6cf75a7 100644
    // internally before the failure according to Jesse Natalie from the DirectX
    // Discord server.
 diff --git a/src/ui/presenter.cpp b/src/ui/presenter.cpp
-index 3b460a9..e200c73 100644
+index 3b460a9..71e2949 100644
 --- a/src/ui/presenter.cpp
 +++ b/src/ui/presenter.cpp
 @@ -86,6 +86,17 @@ REXCVAR_DEFINE_BOOL(present_allow_overscan_cutoff, false, "UI/Presenter",
@@ -318,11 +318,11 @@ index 3b460a9..e200c73 100644
 +// every refresh while the overlays repaint (and a new frame's request was
 +// dropped while an overlay repaint was pending). So a new frame was painted at
 +// the next blank most of the time and at once only sometimes, depending on a
-+// race: frames landed in uneven display refreshes. On with afro_host_vsync.
++// race: frames landed in uneven display refreshes. On while host VSync syncs.
 +REXCVAR_DEFINE_BOOL(afro_paint_frames_at_once, false, "UI/Presenter",
 +                    "Wake the UI thread at once for a new guest frame (even pacing)")
 +    .lifecycle(rex::cvar::Lifecycle::kHotReload);
-+REXCVAR_DECLARE(bool, afro_host_vsync);  // d3d12_presenter.cpp
++REXCVAR_DECLARE(int32_t, afro_host_vsync_multiple);  // d3d12_presenter.cpp, > 0 while syncing
 +
  namespace {
  using GuestOutputPaintConfig = rex::ui::Presenter::GuestOutputPaintConfig;
@@ -364,7 +364,7 @@ index 3b460a9..e200c73 100644
      // Invalidation pending already, no need to do it twice.
 +    // afro: but a new guest frame must still skip the wait for the next blank.
 +    if (force_ui_thread_paint_tick &&
-+        (REXCVAR_GET(afro_paint_frames_at_once) || REXCVAR_GET(afro_host_vsync))) {
++        (REXCVAR_GET(afro_paint_frames_at_once) || REXCVAR_GET(afro_host_vsync_multiple) > 0)) {
 +      ForceUIThreadPaintTick();
 +    }
      return false;
@@ -381,7 +381,7 @@ index 3b460a9..e200c73 100644
 +    dxgi_ui_tick_force_requested_ = true;
 +  }
 +  // afro: wake a UI thread already waiting in WaitForUITickFromUIThread.
-+  if (REXCVAR_GET(afro_paint_frames_at_once) || REXCVAR_GET(afro_host_vsync)) {
++  if (REXCVAR_GET(afro_paint_frames_at_once) || REXCVAR_GET(afro_host_vsync_multiple) > 0) {
 +    dxgi_ui_tick_signal_condition_.notify_all();
 +  }
  #endif  // XE_PLATFORM
