@@ -28,6 +28,7 @@
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <dxgi.h>
 #endif
 
 REXCVAR_DEFINE_INT32(afro_fps_cap, 0, "Afro",
@@ -1211,31 +1212,148 @@ void AspectScreenTick() {
               want ? (movie ? "movie" : "start-up logos") : "back");
 }
 
-// Host VSync (afro_host_vsync, D3D12 presenter patch zzzzzzzzzzzzzz-afro-host-vsync):
-// tells the presenter how many 60 Hz refreshes this frame takes (1 at 60 FPS, 2
-// at 30), and returns true while the presenter waits for the display. Then the
-// display paces the frames and the own frame limiter must stay out of the way,
-// or its clock drifts against the display again. The cvars live in the
-// presenter, so they are read by name; false when the runtime has no such cvar.
-bool HostVsyncFrame(int frames) {
-  static const bool known = rex::cvar::GetFlagInfo("afro_host_vsync_interval") != nullptr;
-  if (!known) return false;
-  static int sent = 0;
-  if (frames != sent) {
-    sent = frames;
-    rex::cvar::SetFlagByName("afro_host_vsync_frames", frames == 2 ? "2" : "1");
+// Host VSync (afro_host_vsync, D3D12 presenter patch zzzzzzzzzzzzzz-afro-host-vsync).
+// The presenter presents without tearing and publishes the display (number n of
+// \\.\DISPLAYn) and the refreshes per 60 Hz frame when that display runs at a
+// multiple of 60 Hz. Then the frame limiter below waits for the display's own
+// vertical blanks instead of its own clock, so the two can never drift apart:
+// every frame starts right after a refresh and is presented before the next.
+// The cvars live in the presenter, so they are read by name.
+struct HostVsync {
+#ifdef _WIN32
+  IDXGIOutput* output = nullptr;
+#endif
+  int display = 0;
+  int multiple = 0;
+  double period = 0;  // seconds per refresh
+  clk::time_point last_wake{};
+  int fails = 0;
+  bool given_up = false;
+  uint32_t on_time = 0, late = 0, failed = 0;  // frames in the current fps log window
+};
+HostVsync g_hv;
+
+#ifdef _WIN32
+// DXGI output whose device is \\.\DISPLAYn, and its refresh in seconds per frame.
+IDXGIOutput* HostVsyncOutput(int number, double& period) {
+  using CreateFactory = HRESULT(WINAPI*)(REFIID, void**);
+  static CreateFactory create = [] {
+    HMODULE dxgi = LoadLibraryW(L"dxgi.dll");
+    return dxgi ? reinterpret_cast<CreateFactory>(GetProcAddress(dxgi, "CreateDXGIFactory1"))
+                : nullptr;
+  }();
+  if (!create) return nullptr;
+  IDXGIFactory1* factory = nullptr;
+  if (FAILED(create(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&factory)))) return nullptr;
+  const std::wstring want = L"\\\\.\\DISPLAY" + std::to_wstring(number);
+  IDXGIOutput* found = nullptr;
+  IDXGIAdapter1* adapter = nullptr;
+  for (UINT a = 0; !found && factory->EnumAdapters1(a, &adapter) == S_OK; ++a) {
+    IDXGIOutput* output = nullptr;
+    for (UINT o = 0; !found && adapter->EnumOutputs(o, &output) == S_OK; ++o) {
+      DXGI_OUTPUT_DESC desc;
+      if (SUCCEEDED(output->GetDesc(&desc)) && want == desc.DeviceName) {
+        DEVMODEW mode = {};
+        mode.dmSize = sizeof(mode);
+        if (EnumDisplaySettingsW(desc.DeviceName, ENUM_CURRENT_SETTINGS, &mode) &&
+            mode.dmDisplayFrequency > 1) {
+          period = 1.0 / mode.dmDisplayFrequency;
+          found = output;
+          continue;
+        }
+      }
+      output->Release();
+    }
+    adapter->Release();
   }
-  const int interval = rex::cvar::Query<int32_t>("afro_host_vsync_interval");
-  static int logged = -1;
-  if (interval != logged) {
-    logged = interval;
-    REXLOG_INFO("afro host vsync: {}", interval > 0
-                                           ? fmt::format("display paces the frames (interval {}), "
-                                                         "own frame limiter off",
-                                                         interval)
-                                           : std::string("not syncing, own frame limiter in use"));
+  factory->Release();
+  return found;
+}
+#endif
+
+// Waits until `frames60` 60 Hz frames' worth of display refreshes have passed
+// since the previous frame began (1 at 60 FPS, 2 at 30). Returns the step time
+// in seconds (whole refreshes that really passed), or 0 when not syncing: then
+// the own frame limiter paces the frame as before.
+double HostVsyncWait(int frames60) {
+#ifdef _WIN32
+  static const bool known = rex::cvar::GetFlagInfo("afro_host_vsync_multiple") != nullptr;
+  if (!known) return 0;
+  const int multiple = rex::cvar::Query<int32_t>("afro_host_vsync_multiple");
+  const int display = rex::cvar::Query<int32_t>("afro_host_vsync_display");
+  if (multiple != g_hv.multiple || display != g_hv.display) {
+    if (g_hv.output) g_hv.output->Release();
+    g_hv.output = nullptr;
+    g_hv.multiple = multiple;
+    g_hv.display = display;
+    g_hv.given_up = false;
+    g_hv.fails = 0;
+    g_hv.last_wake = {};
+    if (multiple > 0 && display > 0) g_hv.output = HostVsyncOutput(display, g_hv.period);
+    REXLOG_INFO("afro host vsync: {}",
+                multiple <= 0 ? std::string("off, own frame limiter in use")
+                : g_hv.output
+                    ? fmt::format("frames start on the vertical blank of display {} ({:.0f} "
+                                  "Hz, {} refresh(es) per 60 Hz frame)",
+                                  display, 1.0 / g_hv.period, multiple)
+                    : fmt::format("display {} not found, own frame limiter in use", display));
   }
-  return interval > 0;
+  if (multiple <= 0 || !g_hv.output || g_hv.given_up) {
+    g_hv.last_wake = {};
+    return 0;
+  }
+  const int refreshes = multiple * frames60;
+  const bool have_last = g_hv.last_wake.time_since_epoch().count() != 0;
+  const auto target = g_hv.last_wake + std::chrono::duration_cast<clk::duration>(
+                                           std::chrono::duration<double>((refreshes - 0.5) *
+                                                                         g_hv.period));
+  bool ok = true;
+  int waits = 0;
+  do {
+    if (FAILED(g_hv.output->WaitForVBlank())) {
+      ok = false;
+      break;
+    }
+    ++waits;
+  } while (have_last && clk::now() < target && waits <= refreshes);
+  const auto now = clk::now();
+  if (!ok || (have_last && now < target)) {
+    // Failed, or the blanks came too fast (display asleep, wrong output).
+    ++g_hv.failed;
+    g_hv.last_wake = {};
+    if (++g_hv.fails >= 30) {
+      g_hv.given_up = true;
+      REXLOG_WARN("afro host vsync: vertical blank waits do not work here, own frame limiter "
+                  "back");
+    }
+    return 0;
+  }
+  g_hv.fails = 0;
+  int passed = refreshes;
+  if (have_last) {
+    passed = std::max<int>(
+        1, int(std::lround(std::chrono::duration<double>(now - g_hv.last_wake).count() /
+                           g_hv.period)));
+  }
+  g_hv.last_wake = now;
+  if (passed <= refreshes) {
+    ++g_hv.on_time;
+  } else {
+    ++g_hv.late;
+  }
+  return passed / (60.0 * multiple);
+#else
+  (void)frames60;
+  return 0;
+#endif
+}
+
+std::string HostVsyncSuffix() {
+  if (!g_hv.on_time && !g_hv.late && !g_hv.failed) return {};
+  std::string s = fmt::format("  host_vsync on_time={} late={} failed={}", g_hv.on_time,
+                              g_hv.late, g_hv.failed);
+  g_hv.on_time = g_hv.late = g_hv.failed = 0;
+  return s;
 }
 }  // namespace
 
@@ -1354,7 +1472,13 @@ void AfroSwapHook(PPCRegister& r31) {
   const bool guest_vsync =
       !rex::cvar::GetFlagInfo("vsync") || rex::cvar::Query<bool>("vsync");
   if (!guest_vsync && EffectiveInterval() >= 2 && (cap <= 0 || cap > 30)) cap = 30;
-  if (HostVsyncFrame(EffectiveInterval() >= 2 ? 2 : 1)) cap = 0;
+  // Host VSync: the display's vertical blank paces the 60 FPS option (and its
+  // 30 FPS scenes); hv_step is then the exact step time of this frame.
+  double hv_step = 0;
+  if (!guest_vsync && (cap == 60 || cap == 30)) {
+    hv_step = HostVsyncWait(60 / cap);
+    if (hv_step > 0) cap = 0;
+  }
   if (cap > 0) {
     const auto period = std::chrono::duration_cast<clk::duration>(
         std::chrono::duration<double>(1.0 / cap));
@@ -1378,10 +1502,12 @@ void AfroSwapHook(PPCRegister& r31) {
     // Step time for the next frame: average of the last 4 present intervals.
     static double ring[4] = {1.0 / 60, 1.0 / 60, 1.0 / 60, 1.0 / 60};
     static int ri = 0;
-    ring[ri] = std::clamp(g_ft_ms / 1000.0, 1.0 / 60, 1.0 / 30);
-    ri = (ri + 1) & 3;
-    g_step_dt.store(float((ring[0] + ring[1] + ring[2] + ring[3]) / 4),
+    // Synced to the display: the refreshes that really passed, not an average.
+    ring[ri] = std::clamp(hv_step > 0 ? hv_step : g_ft_ms / 1000.0, 1.0 / 60, 1.0 / 30);
+    g_step_dt.store(float(hv_step > 0 ? ring[ri]
+                                      : (ring[0] + ring[1] + ring[2] + ring[3]) / 4),
                     std::memory_order_relaxed);
+    ri = (ri + 1) & 3;
   }
   g_last = now;
   ++g_frames;
@@ -1411,7 +1537,7 @@ void AfroSwapHook(PPCRegister& r31) {
           Experimental60() ? (REXCVAR_GET(afro_dt_mode) == "fixed60" ? "fixed60" : "dynamic")
                            : "retail",
           REXCVAR_GET(afro_present_interval), seen < 0 ? -1 : seen, TickModeName(), cap,
-          m0, m1, m2, m3, m4, InvulnFpsSuffix());
+          m0, m1, m2, m3, m4, InvulnFpsSuffix() + HostVsyncSuffix());
     }
     if (REXCVAR_GET(afro_cine_diag)) UpdDiagFlush(InCutscene());
     g_win_frames = 0;
