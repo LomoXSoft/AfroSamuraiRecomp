@@ -16,7 +16,7 @@ release zip into the game's folder and runs the zip's own setup step there
 No game files and no program built from them. The build happens on the
 player's PC from their own disc, as with the setup.
 
-  python tools/make_launcher_zip.py --ref v0.3.15 --out <folder>
+  python tools/make_launcher_zip.py --ref v0.4.0 --out <folder>
 
 The source is `git archive` of that commit with CRLF line endings, as the
 release setup is built (tools/build_release_setup.ps1).

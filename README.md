@@ -174,6 +174,23 @@ of the whole game.
 - Windows x64 only for now (D3D12).
 - Expect bugs; saves and settings may change between versions.
 
+### 120 FPS (experimental, 0.4.0 development build)
+
+In the game launcher, F1 menu or RecompLauncher, choose **Graphics → Frame
+rate → 120 (experimental)**. Use **VSync → Off** for the 120 FPS limiter.
+The game starts at 30 FPS unless you change it. The public 0.3.15 download
+doesn't include the experimental option.
+
+For **Host VSync** at 120 FPS, use a 120 or 240 Hz display. At 60 or 180 Hz
+Host VSync uses an even 60 FPS instead. At 144 or 165 Hz it uses the regular
+120 FPS limiter. **On** uses the original guest timer and can limit you to
+60 FPS. Press **F3** to check the guest frame rate.
+
+120 FPS gives the PC about 8.3 ms per frame. If the game can't keep up,
+try 1x internal resolution or select 60 FPS. For progression or timing
+problems, switch to **30 (original)** and include the level, checkpoint,
+display refresh rate, VSync setting and `afro.log` in your report.
+
 ### 60 FPS
 **The default stays the original 30 FPS.** To play at 60, choose **Settings → Graphics →
 Frame rate → 60**, then OK and Play. You can also change the frame rate and VSync
@@ -185,13 +202,13 @@ RecompLauncher, which resets VSync when you change the frame rate.
 | Mode | What it does |
 | --- | --- |
 | **On** | Uses the original game timer. This is the default at 30 FPS. At 60 FPS a missed refresh can drop a frame to 30 FPS. |
-| **Off** | Uses the frame limiter. This is the default at 60 FPS. You may see tearing. |
+| **Off** | Uses the frame limiter. This is the default at 60 and 120 FPS. You may see tearing. |
 | **Host VSync** | Times frames to the display and requests presentation without tearing. Works at 30 or 60 FPS on 60, 120, 180 and 240 Hz displays, including 59.94 Hz. |
 
 At 120 Hz, for example, Host VSync shows each 60 FPS frame for two refreshes.
 On other refresh rates such as 144 or 165 Hz the game uses the frame limiter.
 The launcher and F1 menu keep Host VSync selected when switching between
-30 and 60 FPS. If the display stops responding correctly or nearly every
+30, 60 and 120 FPS. If the display stops responding correctly or nearly every
 frame is late for 10 seconds, the game switches back to the limiter for the
 session. To retry, switch VSync off and select Host VSync again, or restart.
 The saved choice stays in `afro_language.cfg` (`vsync=2`).
@@ -555,7 +572,7 @@ language (English, Español, Français, Italiano) and three buttons: **Play**,
 - **Graphics**: display (**Borderless fullscreen**, the default: a window over the
   whole screen, no display mode change, instant Alt+Tab; **Window**; or **Exclusive
   fullscreen**, which takes the display), internal resolution (1x native by default /
-  2x / 3x), frame rate (**30 (original, default)** or **60**) and VSync.
+  2x / 3x), frame rate (**30 (original, default)**, **60** or **120 (experimental)**) and VSync.
   **Aspect ratio** is for ultrawide screens: **16:9 (original, default)**, **21:9
   (ultrawide)**, **32:9 (super ultrawide)** or **Auto**, which takes the shape of
   the screen the game opens on (16:9, 16:10 and 4:3 screens keep 16:9; up to

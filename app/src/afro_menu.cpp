@@ -16,6 +16,7 @@
 
 #include "afro_menu.h"
 #include "host_vsync.h"
+#include "frame_rate.h"
 #include "upscale.h"
 #include "launcher_data.h"
 
@@ -288,11 +289,13 @@ std::vector<Item> MakeItems() {
          });
   choice(lFps,
          {{{"30 (original)", "30 (original)", "30 (original)", "30 (originale)"}, {{"fps", "0"}}},
-          {{"60", "60", "60", "60"}, {{"fps", "60"}}}},
+          {{"60", "60", "60", "60"}, {{"fps", "60"}}},
+          {{"120 (experimental)", "120 (experimental)", "120 (exp\xC3\xA9rimental)",
+            "120 (sperimentale)"}, {{"fps", "120"}}}},
          {{"fps", "0"}}, [](int i) {
-           SetCvar("afro_present_interval", i == 1 ? "1" : "2");
-           SetCvar("afro_fps_cap", i == 1 ? "60" : "0");
-           const auto mode = VsyncForFrameRate(ReadVsync(CfgGet(ReadCfg(), "vsync")), i == 1);
+           SetCvar("afro_present_interval", i ? "1" : "2");
+           SetCvar("afro_fps_cap", std::to_string(kFrameRates[i]));
+           const auto mode = VsyncForFrameRate(ReadVsync(CfgGet(ReadCfg(), "vsync")), i != 0);
            CfgSet({{"vsync", std::to_string(mode)}});
            ApplyVsync(mode);
          });

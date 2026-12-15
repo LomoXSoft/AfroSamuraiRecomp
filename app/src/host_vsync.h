@@ -12,9 +12,9 @@ constexpr VsyncMode ReadVsync(std::string_view value) {
   return value == "2" ? kHostVsync : value == "1" ? kVsyncOff : kGuestVsync;
 }
 
-constexpr VsyncMode VsyncForFrameRate(int previous, bool fps60) {
+constexpr VsyncMode VsyncForFrameRate(int previous, bool unlocked) {
   if (previous == kHostVsync) return kHostVsync;
-  return fps60 ? kVsyncOff : kGuestVsync;
+  return unlocked ? kVsyncOff : kGuestVsync;
 }
 
 // A successful DXGI call can still return without waiting (e.g. sleeping

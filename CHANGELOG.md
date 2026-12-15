@@ -2,6 +2,14 @@
 
 Newest first. Versions are in `app/VERSION`.
 
+## 0.4.0 – 120 FPS (in development)
+- Added **120 (experimental)** to Graphics in the game launcher, F1 menu
+  and RecompLauncher. Existing 30 and 60 FPS settings carry over.
+- 120 FPS uses a shorter simulation step and adapts to slower frames.
+  With Host VSync, 120 and 240 Hz displays can run at 120 FPS. On 60
+  and 180 Hz displays Host VSync keeps a 60 FPS cadence instead.
+  Select VSync Off to use the 120 FPS limiter independently of the display.
+
 ## 0.3.15 – Host VSync
 - Choose **Host VSync** in Graphics in the launcher, the F1 menu or
   RecompLauncher. It syncs 30 or 60 FPS to displays running at 60, 120,

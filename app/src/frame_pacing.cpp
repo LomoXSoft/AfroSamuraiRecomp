@@ -2,6 +2,7 @@
 // which runs right before the game's D3D Swap calls VdSwap (once per guest frame).
 // Present-interval / Experimental dt hooks also live here (see afro_hooks.toml).
 #include "frame_pacing.h"
+#include "frame_rate.h"
 #include "player_hp_invuln.h"
 #include "afro_menu.h"
 #include "host_vsync.h"
@@ -38,26 +39,24 @@ REXCVAR_DEFINE_BOOL(afro_fps_log, true, "Afro",
                     "Log guest FPS / dt / present interval every ~2 seconds");
 
 REXCVAR_DEFINE_INT32(afro_present_interval, 2, "Afro",
-                     "Guest D3D present interval (2 = original 30 FPS, 1 = unlocked ~60)");
+                     "Guest D3D present interval (2 = original 30 FPS, 1 = unlocked)");
 
 // Off by default: tested 2026-11-09, cutscenes and in-level dialogue play at normal
 // speed at 60. Their players add the step of channel 0 (see afro_cine_diag), which
 // AfroDtStore1C04b scales; the old 0.0.16 attempts only changed the stored copy.
 REXCVAR_DEFINE_BOOL(afro_cutscene_30, false, "Afro",
-                    "Experimental (60): play in-engine cutscenes at the original 30 FPS");
+                    "High frame rates: play in-engine cutscenes at the original 30 FPS");
 // Off by default: tested 2026-11-09, rewriting every 1/30 constant load lost the
 // loading-screen "Afro!" voice and broke scripted timing; leaving it alone kept
 // enemy spawns and scripts correct.
 REXCVAR_DEFINE_BOOL(afro_dt30_rewrite, false, "Afro",
-                    "Experimental (60): rewrite the game's 1/30 constant loads to the step "
+                    "High frame rates: rewrite the game's 1/30 constant loads to the step "
                     "time (diagnostic switch)");
 REXCVAR_DEFINE_BOOL(afro_dt_force_all, false, "Afro",
-                    "Experimental (60): old behaviour, force the step over the game's time "
+                    "High frame rates: old behaviour, force the step over the game's time "
                     "scale and pause too (breaks focus slow motion)");
 REXCVAR_DEFINE_STRING(afro_dt_mode, "dynamic", "Afro",
-                      "Experimental (60) step time: dynamic = real frame time clamped to "
-                      "1/60..1/30 (normal speed when a scene drops below 60), fixed60 = "
-                      "always 1/60 (slow motion when the frame rate drops)");
+                      "Dynamic follows frame time. fixed60 forces 1/60 at 60 FPS only.");
 REXCVAR_DEFINE_BOOL(afro_cine_diag, false, "Afro",
                     "Diagnostic: every 2 s, log the entity update functions the game ran, "
                     "the time channel each one got and its average step");
@@ -112,7 +111,7 @@ constexpr uint32_t kBloodActive = AfroGameAddr(0x828B0E8F), kBloodMask = AfroGam
                    kBloodParams = AfroGameAddr(0x828B0D20) + 172;
 
 // Guest timing globals written by sub_826A0AE8:
-//   0x828B1C04 = primary sim dt (fixed-step feed for movement) — safe to force to 1/60
+//   0x828B1C04 = primary sim dt (scaled by the game's own time scale)
 //   0x828B1BF0 = measured frame dt — leave alone
 //   0x828B1C08 = sometimes a copy of measured dt, sometimes 1.0 time-scale — NEVER force
 constexpr uint32_t kDtAddr = AfroGameAddr(0x828B1C04);
@@ -142,8 +141,6 @@ constexpr uint32_t kMeterHp0 = 0;       // float compared with 0
 constexpr uint32_t kMeterFlag60 = 60;   // byte cleared on the lethal path
 constexpr uint32_t kMeterFlag63 = 63;   // byte set on the lethal path
 constexpr uint32_t kInvulnDetailCap = 8;
-constexpr float kDt30 = 1.f / 30.f;
-constexpr float kDt60 = 1.f / 60.f;
 
 std::string g_fx_last;
 
@@ -186,24 +183,24 @@ bool InCutscene() {
   return p[0] != 0 || p[1] != 0;
 }
 
-// Present interval the game should use now. With afro_cutscene_30, Experimental
-// (60) falls back to the original 30 FPS (interval 2, the game's own 1/30 step)
-// during cutscenes.
+// With afro_cutscene_30, both high frame rates use the original 30 FPS
+// (interval 2, the game's own 1/30 step) during cutscenes.
 int EffectiveInterval() {
   const int v = ClampedPresentInterval();
   if (v == 1 && REXCVAR_GET(afro_cutscene_30) && InCutscene()) return 2;
   return v;
 }
 
-bool Experimental60() { return EffectiveInterval() == 1; }
+bool HighFrameRate() { return EffectiveInterval() == 1; }
 
-// Experimental (60) step time. The game steps 0x828B1C04 and its 1/30 constants
-// once per present. At a fixed 1/60, a scene that only reaches 30 FPS plays in
-// slow motion. Dynamic mode uses the real time between presents (average of the
-// last 4, clamped to 1/60..1/30) so the game keeps wall-clock speed.
+// The guest applies the primary step once per present. The old fixed60
+// diagnostic would run the game at double speed at 120 FPS.
 std::atomic<float> g_step_dt{1.f / 60.f};
+bool Fixed60() {
+  return REXCVAR_GET(afro_fps_cap) != 120 && REXCVAR_GET(afro_dt_mode) == "fixed60";
+}
 float StepDt() {
-  if (REXCVAR_GET(afro_dt_mode) == "fixed60") return 1.f / 60.f;
+  if (Fixed60()) return 1.f / 60.f;
   return g_step_dt.load(std::memory_order_relaxed);
 }
 
@@ -431,7 +428,7 @@ std::atomic<uint64_t> g_cine_mode_counts[5]{};
 // afro_cine_diag: per (update function, time channel, dispatch loop) call counts.
 // sub_826864A8 walks the entity updaters each frame and passes each one
 // channel[i] of 0x828B1C94: 0 = game step (0x828B1C04), 1 = real time clamped to
-// 1/60..1/15 (0x828B1C08), 2 = measured time (0x828B1BF0).
+// ~1/60..1/15 (minimum ~1/120 at 120 FPS), 2 = measured time (0x828B1BF0).
 struct UpdDiag { uint32_t fn; uint32_t ch; uint64_t n; double dt_sum; };
 std::mutex g_diag_mu;
 std::vector<UpdDiag> g_diag;
@@ -459,18 +456,17 @@ void UpdDiagFlush(bool cine) {
   REXLOG_INFO("afro upd{}: {} kinds:{}", cine ? " (cutscene)" : "", v.size(), out);
 }
 
-// Experimental: primary sim dt at 0x828B1C04 + 1/30 const→1/60 loads.
-// feb8ba6 also forced 1BF0/1C08 (1C08 is sometimes 1.0 scale) → ~4x cutscenes.
-// 92f93d1 dropped const rewrites → intro still too fast (per-present 1/30 steps).
+// Only the diagnostic override writes the primary step here. Normally
+// AfroDtStore1C04b applies it after the game computes the time scale.
 void ForceExperimentalPrimaryDt() {
-  if (!Experimental60()) return;
+  if (!HighFrameRate()) return;
   if (!rex::system::kernel_state()) return;
   if (REXCVAR_GET(afro_dt_force_all)) WriteGuestFloat(kDtAddr, StepDt());
   if (g_dt_feed_logged.exchange(1) == 0) {
     REXLOG_INFO(
-        "afro dt: Experimental feed mode={} (now {:.6f}s) -> 0x828B1C04 only "
-        "(1BF0 measured + 1C08 scale untouched; 1/30 const loads -> same step)",
-        REXCVAR_GET(afro_dt_mode), StepDt());
+        "afro dt: {} step, requested cap={} FPS, constant rewrite={}",
+        Fixed60() ? "fixed60" : "dynamic", REXCVAR_GET(afro_fps_cap),
+        REXCVAR_GET(afro_dt30_rewrite));
   }
 }
 
@@ -701,7 +697,7 @@ const char16_t* LoreContinueText() {
 }
 
 void PatchPrimaryDtStore(PPCRegister& base, PPCRegister& f, int32_t offset) {
-  if (!Experimental60()) return;
+  if (!HighFrameRate()) return;
   // Only the primary sim-dt slot (7172 == 0x1C04).
   if (offset != 7172) return;
   const float step = StepDt();
@@ -1004,6 +1000,15 @@ void AfroPlayerMeterDeathGate(PPCRegister& r3) {
   GuardPlayerMeter(r3.u32, player);
 }
 
+// sub_826A0AE8 clamps measured time to at least 1/59.94 before it updates
+// time scales and channel 1. Change just this load, never the constant
+// pool, the measured clock or the later pause and slow motion overrides.
+void AfroMinFrameTime(PPCRegister& f28) {
+  if (REXCVAR_GET(afro_fps_cap) == 120 && HighFrameRate() &&
+      f28.f64 > 0.0166 && f28.f64 < 0.0168)
+    f28.f64 *= 0.5;
+}
+
 // sub_826A0xxx writes 0x828B1C04 three times per frame:
 //   a) a raw base value
 //   b) 0x828B1BEC x a / (frame-time terms): a fixed step per frame, 1/30 in the
@@ -1021,7 +1026,7 @@ void AfroDtStore1C04b(PPCRegister& r28, PPCRegister& f31) {
     PatchPrimaryDtStore(r28, f31, 7172);
     return;
   }
-  if (!Experimental60() || r28.u32 < 0x1000) return;
+  if (!HighFrameRate() || r28.u32 < 0x1000) return;
   const float scaled = float(f31.f64) * StepDt() * 30.f;
   f31.f64 = double(scaled);
   auto* mem = rex::system::kernel_memory();
@@ -1034,16 +1039,15 @@ void AfroDtStore1C04c(PPCRegister& r28, PPCRegister& f31) {
   if (REXCVAR_GET(afro_dt_force_all)) PatchPrimaryDtStore(r28, f31, 7172);
 }
 
-// Constant-pool 1/30 (0x820EB774) -> 1/60 when Experimental. Anim/cutscene timelines
-// that step once per present (or convert frame counts to seconds) need this; leaving
-// them at 1/30 with interval=1 made the intro unwatchably fast after 92f93d1.
+// Diagnostic only. Some of these constants convert authored 30 Hz frame
+// counts to seconds and must stay unchanged in normal gameplay.
 void AfroDt30Rewrite(PPCRegister& f) {
-  if (!Experimental60() || !REXCVAR_GET(afro_dt30_rewrite)) return;
+  if (!HighFrameRate() || !REXCVAR_GET(afro_dt30_rewrite)) return;
   f.f64 = double(StepDt());
   static bool logged = false;
   if (!logged) {
     logged = true;
-    REXLOG_INFO("afro dt: 1/30 const load -> 1/60 (anim/cutscene present-step scale)");
+    REXLOG_INFO("afro dt: 1/30 const load -> frame step (anim/cutscene present-step scale)");
   }
 }
 void AfroDt30_f0(PPCRegister& f0) { AfroDt30Rewrite(f0); }
@@ -1275,11 +1279,10 @@ IDXGIOutput* HostVsyncOutput(int number, double& period) {
 }
 #endif
 
-// Waits until `frames60` 60 Hz frames' worth of display refreshes have passed
-// since the previous frame began (1 at 60 FPS, 2 at 30). Returns the step time
+// Wait for the requested frame's display refreshes. Returns the step time
 // in seconds (whole refreshes that really passed), or 0 when not syncing: then
 // the own frame limiter paces the frame as before.
-double HostVsyncWait(int frames60) {
+double HostVsyncWait(int cap) {
 #ifdef _WIN32
   static const bool known = rex::cvar::GetFlagInfo("afro_host_vsync_multiple") != nullptr;
   if (!known) return 0;
@@ -1314,7 +1317,8 @@ double HostVsyncWait(int frames60) {
     g_hv.last_wake = {};
     return 0;
   }
-  const int refreshes = multiple * frames60;
+  const int refreshes = afro::RefreshesPerFrame(multiple, cap);
+  if (!refreshes) return 0;
   const bool have_last = g_hv.last_wake.time_since_epoch().count() != 0;
   if (have_last) {
     const double ms =
@@ -1373,7 +1377,7 @@ double HostVsyncWait(int frames60) {
   }
   return passed * g_hv.measured;
 #else
-  (void)frames60;
+  (void)cap;
   return 0;
 #endif
 }
@@ -1414,7 +1418,7 @@ std::string HostVsyncSuffix() {
 // 7fa0f73 already rewrites mode0's 1/30 load; if intro is STILL fast with that,
 // cutscene advance is likely pure frame-index / per-present (not this converter).
 void AfroCineTimeConvertHook(PPCRegister& r11, PPCRegister& f31) {
-  if (!Experimental60()) return;
+  if (!HighFrameRate()) return;
   const uint32_t mode = r11.u32;
   if (mode <= 4)
     g_cine_mode_counts[mode].fetch_add(1, std::memory_order_relaxed);
@@ -1512,27 +1516,36 @@ void AfroSwapHook(PPCRegister& r31) {
     if (cine != was_cine) {
       was_cine = cine;
       REXLOG_INFO("afro cutscene: {} -> {} FPS", cine ? "start" : "end",
-                  (cine && REXCVAR_GET(afro_cutscene_30)) ? 30 : 60);
+                  (cine && REXCVAR_GET(afro_cutscene_30)) ? 30 :
+                      (REXCVAR_GET(afro_fps_cap) == 120 ? 120 : 60));
     }
   }
   int cap = REXCVAR_GET(afro_fps_cap);
-  // Interval 2 (retail, or cutscenes in Experimental 60) normally gets its 30 FPS
+  // Interval 2 (retail, or cutscenes in high FPS modes) normally gets its 30 FPS
   // from the guest vblank timer. With --vsync=false that timer runs at 1 kHz, so
   // hold those frames at 30 here; cutscene timing uses the retail 1/30 step.
   // `vsync` lives in the GPU plugin, so read it by name.
   const bool guest_vsync =
       !rex::cvar::GetFlagInfo("vsync") || rex::cvar::Query<bool>("vsync");
-  if (!guest_vsync && EffectiveInterval() >= 2 && (cap <= 0 || cap > 30)) cap = 30;
-  // Host VSync: the display's vertical blank paces the 60 FPS option (and its
-  // 30 FPS scenes); hv_step is then the exact step time of this frame.
+  const bool unlocked = HighFrameRate();
+  if (!guest_vsync && !unlocked && (cap <= 0 || cap > 30)) cap = 30;
+  const int target = unlocked ? (cap == 120 ? 120 : 60) : 30;
+  static int previous_target = 0;
+  if (target != previous_target) {
+    g_next = {};
+    g_hv.floor_start = {};
+    g_hv.floor_frames = g_hv.floor_late = 0;
+    previous_target = target;
+  }
+  // Keep the simulation target even when the display replaces the timer.
   double hv_step = 0;
-  if (!guest_vsync && (cap == 60 || cap == 30)) {
+  if (!guest_vsync && (cap == 120 || cap == 60 || cap == 30)) {
     // Keep a deadline for the very first frame after a failed display wait.
     // Use the current cap, including transitions into and out of 30 FPS scenes.
     if (g_hv.last_wake != clk::time_point{})
       g_next = g_hv.last_wake + std::chrono::duration_cast<clk::duration>(
                                     std::chrono::duration<double>(1.0 / cap));
-    hv_step = HostVsyncWait(60 / cap);
+    hv_step = HostVsyncWait(cap);
     if (hv_step > 0) cap = 0;
   } else {
     g_hv.last_wake = {};
@@ -1566,16 +1579,9 @@ void AfroSwapHook(PPCRegister& r31) {
   auto now = clk::now();
   if (g_frames) {
     g_ft_ms = std::chrono::duration<double, std::milli>(now - g_last).count();
-    // Step time for the next frame: average of the last 4 present intervals.
-    static double ring[4] = {1.0 / 60, 1.0 / 60, 1.0 / 60, 1.0 / 60};
-    static int ri = 0;
-    // Synced to the display: the refreshes that really passed, not an average.
-    ring[ri] = std::clamp(hv_step > 0 ? hv_step : g_ft_ms / 1000.0, 1.0 / 60, 1.0 / 30);
-    g_step_dt.store(float(hv_step > 0 ? ring[ri]
-                                      : (ring[0] + ring[1] + ring[2] + ring[3]) / 4),
-                    std::memory_order_relaxed);
-    ri = (ri + 1) & 3;
   }
+  static afro::FrameStep step;
+  g_step_dt.store(step.Next(target, g_ft_ms / 1000.0, hv_step), std::memory_order_relaxed);
   g_last = now;
   ++g_frames;
   GlobalsDumpTick(g_frames);
@@ -1601,8 +1607,7 @@ void AfroSwapHook(PPCRegister& r31) {
           "dt@0x828B1C08={:.6f}s  feed={}  present_interval cvar={} seen={}  "
           "tick_mode={}  host_cap={}  cine_modes(2s) 0={} 1={} 2={} 3={} 4={}{}",
           g_fps, dt, dt_m, dt_s,
-          Experimental60() ? (REXCVAR_GET(afro_dt_mode) == "fixed60" ? "fixed60" : "dynamic")
-                           : "retail",
+          HighFrameRate() ? (Fixed60() ? "fixed60" : "dynamic") : "retail",
           REXCVAR_GET(afro_present_interval), seen < 0 ? -1 : seen, TickModeName(), cap,
           m0, m1, m2, m3, m4, InvulnFpsSuffix() + HostVsyncSuffix() + LimiterSuffix());
     }

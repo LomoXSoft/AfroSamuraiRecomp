@@ -95,8 +95,9 @@ def check_manifest():
         fail("VSync must preserve On and Off and offer Host VSync as mode 2")
     if sync["choices"][2]["label"] != "Host VSync":
         fail("the launcher must identify the display sync option")
-    if [c["set"]["fps"] for c in settings["fps"]["choices"]] != ["0", "60"]:
-        fail("the frame rate choices must be 30 and 60 FPS")
+    rates = [c["set"] for c in settings["fps"]["choices"]]
+    if [(c["fps"], c["vsync"]) for c in rates] != [("0", "0"), ("60", "1"), ("120", "1")]:
+        fail("expected 30, 60 and 120 FPS with the guest timer off for 60 and 120")
 
 
 def check_data_places(m):

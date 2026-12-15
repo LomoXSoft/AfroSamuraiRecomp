@@ -28,8 +28,15 @@ name = "AfroPresentIntervalConsumeHook"
 registers = ["r29"]
 after_instruction = true
 
-# Experimental (60): primary sim dt 0x828B1C04 only (NOT 1BF0 measured, NOT 1C08
-# which is sometimes a 1.0 time-scale — forcing it caused ~4x with const patches).
+# At 120 FPS only, lower the minimum elapsed time in sub_826A0AE8 before
+# the comparison. Do not overwrite the shared clock or its time scales.
+[[midasm_hook]]
+address = 0x826A0C00
+name = "AfroMinFrameTime"
+registers = ["f28"]
+after_instruction = true
+
+# High frame rates: scale primary sim dt at 0x828B1C04 only.
 [[midasm_hook]]
 address = 0x826A0D0C
 name = "AfroDtStore1C04a"
