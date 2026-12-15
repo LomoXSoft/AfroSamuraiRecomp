@@ -22,7 +22,7 @@
         }
       ],
       "new": {
-        "version": "0.3.14",
+        "version": "0.3.15",
         "ask": "0"
       }
     }
@@ -163,7 +163,7 @@
     {
       "id": "fps",
       "label": "Frame rate",
-      "help": "60 plays the whole game, cutscenes included, at 60 FPS.",
+      "help": "Choose 30 or 60 FPS, then select VSync. Changing the frame rate resets VSync to its default for that rate.",
       "defaults": {
         "fps": "0",
         "vsync": "0"
@@ -189,7 +189,7 @@
     {
       "id": "vsync",
       "label": "VSync",
-      "help": "Off is recommended at 60 FPS.",
+      "help": "On uses the original game timer. Off uses the frame limiter. Host VSync follows a 60, 120, 180 or 240 Hz display and falls back to the limiter on other displays.",
       "defaults": {
         "vsync": "0"
       },
@@ -204,6 +204,12 @@
           "label": "Off",
           "set": {
             "vsync": "1"
+          }
+        },
+        {
+          "label": "Host VSync",
+          "set": {
+            "vsync": "2"
           }
         }
       ],

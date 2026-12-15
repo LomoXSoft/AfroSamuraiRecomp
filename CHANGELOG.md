@@ -2,6 +2,15 @@
 
 Newest first. Versions are in `app/VERSION`.
 
+## 0.3.15 – Host VSync
+- Choose **Host VSync** in Graphics in the launcher, the F1 menu or
+  RecompLauncher. It syncs 30 or 60 FPS to displays running at 60, 120,
+  180 or 240 Hz. Existing On and Off settings keep their meaning.
+- On other refresh rates the normal frame limiter stays in use. If display
+  waits fail or return too early, the limiter takes over on the same frame.
+- When a driver forces VSync, overlays can repaint alongside game frames
+  instead of taking up separate refreshes. This also works with Host VSync off.
+
 ## 0.3.14 – RecompLauncher keeps saves in the game's folder
 - Started by RecompLauncher (`RECOMPLAUNCHER_DATA` set), the game keeps
   everything it makes in the launcher's data folder, `recompdata` inside the

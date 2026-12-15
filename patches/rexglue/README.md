@@ -1,5 +1,15 @@
 # ReXGlue GPU plugin and runtime patches
 
+## zzzzzzzzzzzzzz-afro-host-vsync.patch (D3D12 presenter and UI, BSD-3)
+
+With `afro_host_vsync` enabled, the presenter publishes the display number
+and refresh multiple to the frame limiter in `app/src/frame_pacing.cpp`.
+On supported displays the presenter omits the tearing flag and the game
+thread waits for vertical blank. The UI thread wakes for new frames.
+When the driver blocks presentation, UI repaints follow guest frames
+until those stop for 100 ms. Set `afro_present_diag` to log frame delivery
+and the number of refreshes between new frames.
+
 ## zzzzzzzzzzzzz-afro-aspect-screens.patch (GPU plugin, our own)
 Modifies BSD-3 ReXGlue code and is distributed under the same BSD 3-Clause
 license; code only. At each swap the D3D12 command processor asks the executable

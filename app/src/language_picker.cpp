@@ -6,6 +6,7 @@
 #include "language_picker.h"
 #include "afro_region.h"  // AFRO_REGION_USA, AFRO_REGION_NAME
 #include "aspect.h"
+#include "host_vsync.h"
 #include "launcher_data.h"
 #include "upscale.h"
 
@@ -129,7 +130,7 @@ std::string MouseCvarValue(int r, int v) {
   return buf;
 }
 
-struct Options { int fps = 0; /* 0=Original(30), 60 */ int sepia = 0; /* 0 on, 1 off */ int vsync = 0; /* 0 on, 1 off (guest vblank timer) */ int invuln = 0; /* Difficulty: 0 Normal, 1 Game Journalist (invulnerable); saved */ int tick = 0; /* legacy only: migrate 60+non-orig tick → Experimental */ int lore = 0; /* Loading screens: 0 full lore (default), 1 fast */ bool window = false; bool exclusive = false; /* Display: borderless (default), window, exclusive fullscreen */ int scale = 1; int adv[kAdvN] = {}; int control = 0; /* 0 auto (keyboard, a pad takes over when used), 1 controller only, 2 keyboard icons */ int mouse[3] = {kMouse[0].def, kMouse[1].def, kMouse[2].def}; std::string keys[24]; /* key bindings, empty = default (see kKeyActions) */ std::string padmap[3]; /* controller remap per pad family (kPadFamilies), empty = as the pad is */ int invert[2] = {-1, -1}; /* camera X, Y: -1 as the game's save (not written), 0 default, 1 invert */ int upscale_mode = 0; /* 0 bilinear (default), 1 AMD FSR 1, 2 AMD CAS (upscale.h) */ int fsr_sharp = upscale::kSharpDefault; /* FSR sharpness, % */ int cas_sharp = upscale::kCasDefault; /* CAS sharpness, % */ int fxaa = 0; /* 0 off (default), 1 FXAA, 2 FXAA extreme */ int aspect = 0; /* 0 16:9 (default), 1 21:9, 2 32:9, 3 auto (aspect.h) */ };
+struct Options { int fps = 0; /* 0=Original(30), 60 */ int sepia = 0; /* 0 on, 1 off */ int vsync = 0; /* 0 guest, 1 off, 2 host */ int invuln = 0; /* Difficulty: 0 Normal, 1 Game Journalist (invulnerable); saved */ int tick = 0; /* legacy only: migrate 60+non-orig tick → Experimental */ int lore = 0; /* Loading screens: 0 full lore (default), 1 fast */ bool window = false; bool exclusive = false; /* Display: borderless (default), window, exclusive fullscreen */ int scale = 1; int adv[kAdvN] = {}; int control = 0; /* 0 auto (keyboard, a pad takes over when used), 1 controller only, 2 keyboard icons */ int mouse[3] = {kMouse[0].def, kMouse[1].def, kMouse[2].def}; std::string keys[24]; /* key bindings, empty = default (see kKeyActions) */ std::string padmap[3]; /* controller remap per pad family (kPadFamilies), empty = as the pad is */ int invert[2] = {-1, -1}; /* camera X, Y: -1 as the game's save (not written), 0 default, 1 invert */ int upscale_mode = 0; /* 0 bilinear (default), 1 AMD FSR 1, 2 AMD CAS (upscale.h) */ int fsr_sharp = upscale::kSharpDefault; /* FSR sharpness, % */ int cas_sharp = upscale::kCasDefault; /* CAS sharpness, % */ int fxaa = 0; /* 0 off (default), 1 FXAA, 2 FXAA extreme */ int aspect = 0; /* 0 16:9 (default), 1 21:9, 2 32:9, 3 auto (aspect.h) */ };
 
 struct KeyAction { const char* cvar; const char* def; };
 constexpr int kKeyN = 24;
@@ -1029,7 +1030,7 @@ void ApplySettingsTexts(HWND h, const SettingsState& st) {
   SetDlgItemTextW(h, kIdSetCancel, t.cancel);
   FillCombo(h, kIdDisp, {t.full, t.win, kExclText[st.sel]});
   FillCombo(h, kIdFps, {t.fps30, t.fps60});
-  FillCombo(h, kIdXVsync, {t.vsync_on, t.vsync_off});
+  FillCombo(h, kIdXVsync, {t.vsync_on, t.vsync_off, L"Host VSync"});
   FillCombo(h, kIdCtrl, {t.ctrl_auto, t.ctrl_pad, t.ctrl_kb});
   FillCombo(h, kIdXGfx, {t.gfx_rtv, t.gfx_rov});
 }
@@ -1092,7 +1093,7 @@ LRESULT CALLBACK SettingsProc(HWND h, UINT m, WPARAM w, LPARAM l) {
       ShowTab(h, st, id - kIdTabBase);
     } else if (id == kIdFps && HIWORD(w) == CBN_SELCHANGE) {
       // VSync on rounds every frame that misses 60 down to 30: off suits 60.
-      SetCur(h, kIdXVsync, Cur(h, kIdFps) == 1 ? 1 : 0);
+      SetCur(h, kIdXVsync, afro::VsyncForFrameRate(Cur(h, kIdXVsync), Cur(h, kIdFps) == 1));
     } else if (id == kIdKeysBtn) {
       ShowKeyBindings(h, st->sel, st->opt);
     } else if (id == kIdAdvBtn) {
@@ -1105,7 +1106,7 @@ LRESULT CALLBACK SettingsProc(HWND h, UINT m, WPARAM w, LPARAM l) {
       o.exclusive = Cur(h, kIdDisp) == 2;
       o.scale = 1 + std::clamp(Cur(h, kIdScale), 0, 2);
       o.fps = kFpsValues[std::clamp(Cur(h, kIdFps), 0, 1)];
-      o.vsync = Cur(h, kIdXVsync) == 1 ? 1 : 0;
+      o.vsync = std::clamp(Cur(h, kIdXVsync), 0, 2);
       o.upscale_mode = std::clamp(Cur(h, kIdUp), 0, upscale::kModes - 1);
       o.fsr_sharp = std::clamp(static_cast<int>(SendDlgItemMessageW(h, kIdFsr, TBM_GETPOS, 0, 0)),
                                upscale::kSharpLo, upscale::kSharpHi);
@@ -1254,7 +1255,7 @@ bool ShowSettings(HWND owner, int& sel, bool& remember, Options& opt) {
   SetCur(h, kIdDisp, opt.window ? 1 : opt.exclusive ? 2 : 0);
   SetCur(h, kIdScale, (opt.scale >= 1 && opt.scale <= 3) ? opt.scale - 1 : 0);
   SetCur(h, kIdFps, opt.fps == 60 ? 1 : 0);
-  SetCur(h, kIdXVsync, opt.vsync ? 1 : 0);
+  SetCur(h, kIdXVsync, opt.vsync);
   SetCur(h, kIdUp, std::clamp(opt.upscale_mode, 0, upscale::kModes - 1));
   SetCur(h, kIdFxaa, std::clamp(opt.fxaa, 0, upscale::kFxaaModes - 1));
   SetCur(h, kIdAspect, std::clamp(opt.aspect, 0, aspect::kModes - 1));
@@ -1658,7 +1659,7 @@ unsigned ApplyStartupLanguage() {
       if (line.rfind("version=", 0) == 0) { seen_version = line.substr(8); while (!seen_version.empty() && (seen_version.back() == '\r' || seen_version.back() == ' ')) seen_version.pop_back(); }
       if (line.rfind("fps=", 0) == 0) opt.fps = std::atoi(line.c_str() + 4);
       if (line.rfind("sepia=", 0) == 0) opt.sepia = line[6] == '1' ? 1 : 0;
-      if (line.rfind("vsync=", 0) == 0) opt.vsync = line[6] == '1' ? 1 : 0;
+      if (line.rfind("vsync=", 0) == 0) opt.vsync = afro::ReadVsync(line.substr(6));
       if (line.rfind("difficulty=", 0) == 0) opt.invuln = line[11] == '1' ? 1 : 0;
       if (line.rfind("tick=", 0) == 0) opt.tick = std::clamp(std::atoi(line.c_str() + 5), 0, 3);
       if (line.rfind("window=", 0) == 0) opt.window = line[7] == '1';
@@ -1723,7 +1724,7 @@ unsigned ApplyStartupLanguage() {
   if (seen_version.empty() && opt.tick == 0) opt.fps = 0;
   opt.fps = opt.fps == 60 ? 60 : 0;
   opt.tick = 0;
-  if (pre020 && opt.fps == 60) opt.vsync = 1;
+  if (pre020 && opt.fps == 60) opt.vsync = afro::VsyncForFrameRate(opt.vsync, true);
   if (pre020)
     for (const char* k : kFxAdvKey)
       if (k && AdvIndex(k) >= 0) opt.adv[AdvIndex(k)] = 0;
@@ -1801,10 +1802,16 @@ unsigned ApplyStartupLanguage() {
   }
   if (opt.sepia && !Explicit("afro_fx_sepia"))
     SetCvar("afro_fx_sepia", "false");
-  // VSync off: GPU plugin cvar, so SetCvar defers it via REX_VSYNC.
-  // frame_pacing.cpp then holds 30 FPS scenes (retail, cutscenes) at 30 itself.
-  if (opt.vsync && !Explicit("vsync"))
+  // Host VSync and Off both use the game's frame limiter instead of the
+  // guest timer. Honor explicit settings, including a forced guest timer.
+  const bool explicit_host = Explicit("afro_host_vsync");
+  const bool host = explicit_host ? rex::cvar::Query<bool>("afro_host_vsync")
+                                  : opt.vsync == afro::kHostVsync;
+  const bool explicit_guest = Explicit("vsync");
+  if (!explicit_guest && (host || opt.vsync != afro::kGuestVsync))
     SetCvar("vsync", "false");
+  if (host && !explicit_host && !(explicit_guest && rex::cvar::Query<bool>("vsync")))
+    SetCvar("afro_host_vsync", "true");
   // The SDK marked every CPU-uploaded page stale again at each frame end, so all
   // meshes were sent to the GPU every frame (10-30 MB). CPU writes are still
   // caught by the page write watches; this only drops the extra re-upload.

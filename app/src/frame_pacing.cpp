@@ -4,6 +4,7 @@
 #include "frame_pacing.h"
 #include "player_hp_invuln.h"
 #include "afro_menu.h"
+#include "host_vsync.h"
 #include "afro_region.h"  // AfroGameAddr: Europe address -> this disc
 
 #include <algorithm>
@@ -1228,7 +1229,6 @@ struct HostVsync {
   double period = 0;  // seconds per refresh
   double measured = 0;  // seconds per refresh, measured from the waits (59.94 Hz shows as 60)
   clk::time_point last_wake{};
-  int fails = 0;
   bool given_up = false;
   uint32_t on_time = 0, late = 0, failed = 0;  // frames in the current fps log window
   double work_ms = 0, work_max = 0;  // vertical blank -> next frame end, same window
@@ -1283,7 +1283,8 @@ double HostVsyncWait(int frames60) {
 #ifdef _WIN32
   static const bool known = rex::cvar::GetFlagInfo("afro_host_vsync_multiple") != nullptr;
   if (!known) return 0;
-  const int multiple = rex::cvar::Query<int32_t>("afro_host_vsync_multiple");
+  const int multiple = rex::cvar::Query<bool>("afro_host_vsync")
+                           ? rex::cvar::Query<int32_t>("afro_host_vsync_multiple") : 0;
   const int display = rex::cvar::Query<int32_t>("afro_host_vsync_display");
   if (multiple != g_hv.multiple || display != g_hv.display) {
     if (g_hv.output) g_hv.output->Release();
@@ -1291,11 +1292,15 @@ double HostVsyncWait(int frames60) {
     g_hv.multiple = multiple;
     g_hv.display = display;
     g_hv.given_up = false;
-    g_hv.fails = 0;
     g_hv.last_wake = {};
     g_hv.floor_start = {};
     g_hv.floor_frames = g_hv.floor_late = 0;
-    if (multiple > 0 && display > 0) g_hv.output = HostVsyncOutput(display, g_hv.period);
+    if (multiple > 0 && multiple <= 4 && display > 0)
+      g_hv.output = HostVsyncOutput(display, g_hv.period);
+    if (multiple > 0 && !g_hv.output) {
+      g_hv.given_up = true;
+      rex::cvar::SetFlagByName("afro_host_vsync", "false");
+    }
     g_hv.measured = g_hv.period;
     REXLOG_INFO("afro host vsync: {}",
                 multiple <= 0 ? std::string("off, own frame limiter in use")
@@ -1317,33 +1322,18 @@ double HostVsyncWait(int frames60) {
     g_hv.work_ms += ms;
     g_hv.work_max = std::max(g_hv.work_max, ms);
   }
-  const auto target = g_hv.last_wake + std::chrono::duration_cast<clk::duration>(
-                                           std::chrono::duration<double>((refreshes - 0.5) *
-                                                                         g_hv.period));
-  bool ok = true;
-  int waits = 0;
-  do {
-    if (FAILED(g_hv.output->WaitForVBlank())) {
-      ok = false;
-      break;
-    }
-    ++waits;
-  } while (have_last && clk::now() < target && waits <= refreshes);
-  const auto now = clk::now();
-  if (!ok || (have_last && now < target)) {
-    // Failed, or the blanks came too fast (display asleep, wrong output).
+  if (!afro::WaitForRefreshes<clk>(g_hv.last_wake, g_hv.period, refreshes,
+                                    [] { return SUCCEEDED(g_hv.output->WaitForVBlank()); })) {
+    // Re-arming from an empty timestamp on every failure accepted every
+    // other frame as a first blank, effectively doubling the frame cap.
     ++g_hv.failed;
+    g_hv.given_up = true;
     g_hv.last_wake = {};
-    if (++g_hv.fails >= 30) {
-      g_hv.given_up = true;
-      // Back to the normal present too (tearing allowed, no sync).
-      rex::cvar::SetFlagByName("afro_host_vsync", "false");
-      REXLOG_WARN("afro host vsync: vertical blank waits do not work here, host VSync off, own "
-                  "frame limiter back");
-    }
+    rex::cvar::SetFlagByName("afro_host_vsync", "false");
+    REXLOG_WARN("afro host vsync: display wait failed or returned too early, using frame limiter");
     return 0;
   }
-  g_hv.fails = 0;
+  const auto now = clk::now();
   int passed = refreshes;
   if (have_last) {
     passed = std::max<int>(
@@ -1537,8 +1527,15 @@ void AfroSwapHook(PPCRegister& r31) {
   // 30 FPS scenes); hv_step is then the exact step time of this frame.
   double hv_step = 0;
   if (!guest_vsync && (cap == 60 || cap == 30)) {
+    // Keep a deadline for the very first frame after a failed display wait.
+    // Use the current cap, including transitions into and out of 30 FPS scenes.
+    if (g_hv.last_wake != clk::time_point{})
+      g_next = g_hv.last_wake + std::chrono::duration_cast<clk::duration>(
+                                    std::chrono::duration<double>(1.0 / cap));
     hv_step = HostVsyncWait(60 / cap);
     if (hv_step > 0) cap = 0;
+  } else {
+    g_hv.last_wake = {};
   }
   if (cap > 0) {
     const auto period = std::chrono::duration_cast<clk::duration>(

@@ -15,6 +15,7 @@
 // reachable with a controller. It only reads; unlocking stays with the game.
 
 #include "afro_menu.h"
+#include "host_vsync.h"
 #include "upscale.h"
 #include "launcher_data.h"
 
@@ -131,6 +132,11 @@ void CfgSet(const std::vector<std::pair<std::string, std::string>>& kv) {
 }
 void SetCvar(const char* name, const std::string& value) {
   if (!rex::cvar::SetFlagByName(name, value)) REXLOG_WARN("afro menu: cannot set {}={}", name, value);
+}
+
+void ApplyVsync(int mode) {
+  SetCvar("vsync", mode == kGuestVsync ? "true" : "false");
+  SetCvar("afro_host_vsync", mode == kHostVsync ? "true" : "false");
 }
 
 // --------------------------------------------------------------------- texts
@@ -282,14 +288,17 @@ std::vector<Item> MakeItems() {
          });
   choice(lFps,
          {{{"30 (original)", "30 (original)", "30 (original)", "30 (originale)"}, {{"fps", "0"}}},
-          {{"60", "60", "60", "60"}, {{"fps", "60"}, {"vsync", "1"}}}},
+          {{"60", "60", "60", "60"}, {{"fps", "60"}}}},
          {{"fps", "0"}}, [](int i) {
            SetCvar("afro_present_interval", i == 1 ? "1" : "2");
            SetCvar("afro_fps_cap", i == 1 ? "60" : "0");
-           if (i == 1) SetCvar("vsync", "false");
+           const auto mode = VsyncForFrameRate(ReadVsync(CfgGet(ReadCfg(), "vsync")), i == 1);
+           CfgSet({{"vsync", std::to_string(mode)}});
+           ApplyVsync(mode);
          });
-  choice(lVsync, onoff("vsync", "0", "1"), {{"vsync", "0"}},
-         [](int i) { SetCvar("vsync", i == 0 ? "true" : "false"); });
+  auto sync_modes = onoff("vsync", "0", "1");
+  sync_modes.push_back({{"Host VSync", "Host VSync", "Host VSync", "Host VSync"}, {{"vsync", "2"}}});
+  choice(lVsync, std::move(sync_modes), {{"vsync", "0"}}, ApplyVsync);
   choice(lScale,
          {{{"1x (720p)", "1x (720p)", "1x (720p)", "1x (720p)"}, {{"scale", "1"}}},
           {{"2x (1440p)", "2x (1440p)", "2x (1440p)", "2x (1440p)"}, {{"scale", "2"}}},
@@ -795,7 +804,7 @@ void MenuDialog::Change(int dir) {
     value_[sel_] = (value_[sel_] + dir + n) % n;
     CfgSet(it.choices[value_[sel_]].cfg);
     if (it.apply) it.apply(value_[sel_]);
-    Load();  // 60 also writes vsync=1: show it
+    Load();  // Changing the frame rate can also change the VSync mode.
   } else if (it.kind == Item::kSlider) {
     value_[sel_] = std::clamp(value_[sel_] + dir * it.step, it.lo, it.hi);
     CfgSet({{it.key, std::to_string(value_[sel_])}});

@@ -89,6 +89,14 @@ def check_manifest():
     if m.get("start", {}).get("program", [None])[0] != "game/afrorecomp.exe":
         fail("start.program must run the built game/afrorecomp.exe")
     check_data_places(m)
+    settings = {s["id"]: s for s in m["settings"]}
+    sync = settings["vsync"]
+    if [c["set"]["vsync"] for c in sync["choices"]] != ["0", "1", "2"]:
+        fail("VSync must preserve On and Off and offer Host VSync as mode 2")
+    if sync["choices"][2]["label"] != "Host VSync":
+        fail("the launcher must identify the display sync option")
+    if [c["set"]["fps"] for c in settings["fps"]["choices"]] != ["0", "60"]:
+        fail("the frame rate choices must be 30 and 60 FPS")
 
 
 def check_data_places(m):
