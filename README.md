@@ -196,6 +196,11 @@ you see a collision problem, try running `afrorecomp` with
 `--afro_mesh_bounds=false` and report whether it still happens. The USA
 build uses the original collision routines.
 
+The Europe build also notifies ReXGlue before writing batches of quad
+vertices. If visual effects flicker or disappear, try
+`--afro_quad_buffer=false` and report the checkpoint and whether that
+changes what you see.
+
 ### 60 FPS
 **The default stays the original 30 FPS.** To play at 60, choose **Settings → Graphics →
 Frame rate → 60**, then OK and Play. You can also change the frame rate and VSync

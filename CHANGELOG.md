@@ -16,6 +16,8 @@ Newest first. Versions are in `app/VERSION`.
   reduce CPU use between guest clock updates at all frame rates.
 - The Europe build skips detailed collision calls for triangles outside
   the query bounds, reducing CPU work in combat at all frame rates.
+- The Europe build prepares the graphics buffer before writing batches of
+  quads, reducing CPU stalls during combat.
 
 ## 0.3.15 – Host VSync
 - Choose **Host VSync** in Graphics in the launcher, the F1 menu or

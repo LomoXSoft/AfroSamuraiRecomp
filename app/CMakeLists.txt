@@ -17,6 +17,7 @@ set(AFRORECOMP_SOURCES
     src/frame_pacing.cpp
     src/afro_menu.cpp
     src/mesh_bounds.cpp
+    src/quad_buffer.cpp
     src/spawn_guard.cpp
 )
 

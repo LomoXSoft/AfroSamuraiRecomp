@@ -33,6 +33,7 @@
 0x8256C690 = 0x8256C630
 0x825B162C = 0x825B15CC
 0x825B2010 = 0x825B1FB0
+0x825FB8D0 = 0           # Europe-only quad buffer allocation return address
 0x826392C0 = 0x82639250
 0x826392D8 = 0x82639268
 0x8264DD44 = 0           # Europe-only mesh callback return address
