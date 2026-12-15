@@ -1,5 +1,30 @@
 # ReXGlue GPU plugin and runtime patches
 
+## afro-clock-wait.patch (runtime, BSD-3)
+
+The kernel updates the guest timestamp every millisecond. On Windows the
+timer queue now waits for either a high-resolution timer or a notification
+that another timer was queued. The consumer checks the ring before sleeping
+and after waking because a single notification can cover several requests.
+The original queue still orders callbacks and handles cancellation. The
+original polling wait remains available if Windows cannot create or arm
+the timer, and on non-Windows builds.
+
+To check the runtime from the repository root in a Windows developer prompt,
+set `SDK` to the patched ReXGlue source directory and run:
+
+```bat
+set "BIN=%SDK%\out\win-amd64\Release"
+clang-cl /std:c++latest /O2 /MD /EHsc /I"%SDK%\include" checks\test_timer_queue.cpp ^
+  /Fo"%BIN%\test_timer_queue.obj" /Fe"%BIN%\test_timer_queue.exe" "%BIN%\rexruntime.lib" winmm.lib
+"%BIN%\test_timer_queue.exe"
+```
+
+The check interrupts a long wait, cancels a callback, queues 2,048 requests
+from four producers and measures a 1 ms repeating timer. Compare cycles per
+tick and callback lateness on the same host. These timings measure the timer
+thread alone. Measure combat FPS separately with `--afro_perf_log=true`.
+
 ## zzzzzzzzzzzzzzz-afro-120-perf.patch (GPU plugin and UI, BSD-3)
 
 With 120 FPS selected, the Windows presenter draws the overlays with each

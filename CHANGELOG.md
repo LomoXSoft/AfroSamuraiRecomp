@@ -12,6 +12,8 @@ Newest first. Versions are in `app/VERSION`.
 - At 120 FPS the overlays now update with each new game frame, cutting
   redundant redraws on high refresh rate displays. The graphics plugin
   also spends less CPU time processing common draw commands.
+- On Windows, the runtime uses a high-resolution timer when available to
+  reduce CPU use between guest clock updates at all frame rates.
 
 ## 0.3.15 – Host VSync
 - Choose **Host VSync** in Graphics in the launcher, the F1 menu or

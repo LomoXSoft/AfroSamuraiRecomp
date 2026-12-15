@@ -1,0 +1,85 @@
+diff --git a/src/core/timer_queue.cpp b/src/core/timer_queue.cpp
+index 5cfea05..098af3b 100644
+--- a/src/core/timer_queue.cpp
++++ b/src/core/timer_queue.cpp
+@@ -10,4 +10,8 @@
+  */
+
++#ifdef _WIN32
++#include <windows.h>
++#endif
++
+ #include <algorithm>
+ #include <forward_list>
+@@ -56,4 +60,36 @@ class TimerQueue {
+   }
+
++  // The guest clock queues a 1 ms repeating timer. Polling its deadline
++  // burns CPU on every tick, even when there is no new work.
++  dp::sequence_t WaitForTimers(dp::sequence_t next, clock::time_point deadline) {
++#ifdef _WIN32
++    if (wake_.queued && wake_.timer) {
++      // Only this thread consumes the ring. Check it before waiting as the
++      // auto-reset event can coalesce multiple producer notifications.
++      auto available = claim_strategy_.last_published_after(next - 1);
++      if (available != next - 1) return available;
++      if (deadline == clock::time_point::max()) {
++        if (WaitForSingleObject(wake_.queued, INFINITE) == WAIT_OBJECT_0) {
++          return claim_strategy_.last_published_after(next - 1);
++        }
++      } else {
++        const auto now = clock::now();
++        if (deadline <= now) return available;
++        // A negative due time is relative, in 100 ns units.
++        using TimerTicks = std::chrono::duration<int64_t, std::ratio<1, 10000000>>;
++        LARGE_INTEGER due;
++        due.QuadPart = -std::chrono::ceil<TimerTicks>(deadline - now).count();
++        HANDLE handles[] = {wake_.queued, wake_.timer};
++        if (SetWaitableTimer(wake_.timer, &due, 0, nullptr, nullptr, FALSE) &&
++            WaitForMultipleObjects(2, handles, FALSE, INFINITE) != WAIT_FAILED) {
++          return claim_strategy_.last_published_after(next - 1);
++        }
++      }
++    }
++#endif
++    // Original path on other platforms and when high-resolution waits fail.
++    return claim_strategy_.wait_until_published(next, next - 1, deadline);
++  }
++
+   void TimerThreadMain(std::stop_token stop_token) {
+     dp::sequence_t next_sequence = 0;
+@@ -68,6 +104,6 @@ class TimerQueue {
+       {
+         // Consume new wait items and add them to sorted wait queue
+-        dp::sequence_t available = claim_strategy_.wait_until_published(
+-            next_sequence, next_sequence - 1,
++        dp::sequence_t available = WaitForTimers(
++            next_sequence,
+             wait_queue_.empty() ? clock::time_point::max() : wait_queue_.front()->due_);
+
+@@ -133,4 +169,8 @@ class TimerQueue {
+     buffer_[sequence] = std::move(wait_item);
+     claim_strategy_.publish(sequence);
++#ifdef _WIN32
++    // Publish before waking the consumer, including the stop notification.
++    if (wake_.queued && wake_.timer) SetEvent(wake_.queued);
++#endif
+
+     return wait_item_weak;
+@@ -150,4 +190,16 @@ class TimerQueue {
+   // dedicated thread
+   std::forward_list<std::shared_ptr<WaitItem>> wait_queue_;
++#ifdef _WIN32
++  // Destruction is in reverse order. Join the worker before closing handles.
++  struct WakeHandles {
++    HANDLE queued = CreateEventW(nullptr, FALSE, FALSE, nullptr);
++    HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
++                                         TIMER_MODIFY_STATE | SYNCHRONIZE);
++    ~WakeHandles() {
++      if (timer) CloseHandle(timer);
++      if (queued) CloseHandle(queued);
++    }
++  } wake_;
++#endif
+   std::jthread dispatch_thread_;
+ };
