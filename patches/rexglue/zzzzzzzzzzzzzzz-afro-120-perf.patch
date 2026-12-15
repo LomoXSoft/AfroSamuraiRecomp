@@ -1,0 +1,90 @@
+diff --git a/src/graphics/command_processor.cpp b/src/graphics/command_processor.cpp
+index a0a95d1..ddb4cc6 100644
+--- a/src/graphics/command_processor.cpp
++++ b/src/graphics/command_processor.cpp
+@@ -38,6 +38,9 @@
+ #include <rex/system/user_module.h>
+
+ REXCVAR_DEFINE_BOOL(vsync, true, "GPU", "Enable vertical sync");
++REXCVAR_DEFINE_BOOL(afro_context_writes, true, "GPU",
++                    "Write sequential Type-0 context registers directly");
++
+ REXCVAR_DEFINE_INT32(afro_wait_reg_spin_us, 2000, "GPU",
+                      "afro: WAIT_REG_MEM polls with yields for this long (us) before "
+                      "sleeping whole milliseconds; 0 = original behaviour");
+@@ -709,6 +712,17 @@ bool CommandProcessor::ExecutePacketType0(memory::RingBuffer* reader, uint32_t p
+   uint32_t base_index = (packet & 0x7FFF);
+   uint32_t write_one_reg = (packet >> 15) & 0x1;
+   if (!write_one_reg) {
++    // Context registers are plain state in both backends. Keep the volatile
++    // stores and the ring's wrap handling, without dispatching each word to
++    // WriteRegister. Mixed ranges and single-register streams stay below.
++    if (base_index >= 0x2000 && base_index + count <= 0x2400 &&
++        REXCVAR_GET(afro_context_writes)) {
++      volatile uint32_t* dest = register_file_->values + base_index;
++      for (uint32_t i = 0; i < count; ++i) {
++        dest[i] = reader->ReadAndSwap<uint32_t>();
++      }
++      return true;
++    }
+     // afro: sequential writes go through the batch path (as SET_CONSTANT does):
+     // shader/fetch/bool constant blocks are copied at once and marked dirty once;
+     // other ranges still fall back to WriteRegister for each value.
+diff --git a/src/ui/presenter.cpp b/src/ui/presenter.cpp
+index 7e0209e..ff3e641 100644
+--- a/src/ui/presenter.cpp
++++ b/src/ui/presenter.cpp
+@@ -106,8 +106,8 @@ REXCVAR_DECLARE(bool, afro_present_diag);            // d3d12_presenter.cpp
+ // are seen waiting (d3d12_presenter.cpp), the UI repaints only together with
+ // new guest frames while those keep coming.
+ REXCVAR_DEFINE_BOOL(afro_ui_repaint_with_frames, true, "UI/Presenter",
+-                    "When presents wait for the display (VSync forced in the driver), repaint "
+-                    "the overlays only with new guest frames")
++                    "At 120 FPS or when presents wait for the display, repaint the overlays "
++                    "only with new guest frames while they keep coming")
+     .lifecycle(rex::cvar::Lifecycle::kHotReload);
+
+ namespace {
+@@ -612,10 +612,14 @@ std::atomic<int64_t> afro_guest_frame_qpc{0};
+ std::atomic<bool> afro_present_waits{false};
+
+ namespace {
++// The cap belongs to the game executable. Keep the registry lock out of both
++// the presentation loop and the UI tick wait.
++std::atomic<bool> afro_120_fps{false};
+ // afro: the UI repaints only with new guest frames (afro_ui_repaint_with_frames).
+ bool AfroUIRepaintWithFrames() {
+   return REXCVAR_GET(afro_ui_repaint_with_frames) &&
+-         afro_present_waits.load(std::memory_order_relaxed);
++         (afro_120_fps.load(std::memory_order_relaxed) ||
++          afro_present_waits.load(std::memory_order_relaxed));
+ }
+ // afro: a new guest frame wakes the UI thread at once.
+ bool AfroPaintFramesAtOnce() {
+@@ -959,11 +963,17 @@ bool Presenter::InitializeCommonSurfaceIndependent() {
+   }
+   static std::once_flag afro_watch_once;
+   std::call_once(afro_watch_once, [] {
++    rex::cvar::RegisterChangeCallback(
++        "afro_fps_cap", [](std::string_view, std::string_view value) {
++          afro_120_fps.store(value == "120", std::memory_order_relaxed);
++        });
+     for (const char* name : kAfroPaintCvars) {
+       rex::cvar::RegisterChangeCallback(
+           name, [](std::string_view, std::string_view) { AfroOnPaintCvarChanged(); });
+     }
+   });
++  afro_120_fps.store(rex::cvar::Query<int32_t>("afro_fps_cap") == 120,
++                     std::memory_order_relaxed);
+
+   // Initialize UI frame rate limiting.
+ #if REX_PLATFORM_WIN32
+@@ -1771,7 +1781,7 @@ void Presenter::WaitForUITickFromUIThread() {
+     if (!AreDXGIUITicksWaitable(dxgi_ui_tick_lock)) {
+       return;
+     }
+-    // afro: presents wait for the display: a UI-only repaint waits for the
++    // afro: at 120 FPS or with blocking presents, a UI-only repaint waits for the
+     // next new guest frame (its ForceUIThreadPaintTick ends the wait above)
+     // instead of taking a refresh of its own. Back to the refresh ticks when
+     // guest frames stop coming.

@@ -1,5 +1,22 @@
 # ReXGlue GPU plugin and runtime patches
 
+## zzzzzzzzzzzzzzz-afro-120-perf.patch (GPU plugin and UI, BSD-3)
+
+With 120 FPS selected, the Windows presenter draws the overlays with each
+new game frame. The F1 frame rate setting updates this policy immediately.
+After 100 ms without game frames, the UI can repaint on its own again.
+At 30 and 60 FPS the earlier rule for blocking presents still applies.
+Use `afro_present_diag` to count UI repaints. Setting
+`afro_ui_repaint_with_frames=false` disables both rules for comparison.
+
+At all frame rates, sequential Type-0 packets wholly within the context
+registers (0x2000 through 0x23FF) use the ring buffer's byte-swapping read
+and a direct volatile store. Other ranges and repeated writes to one register
+keep their existing handlers. Set `afro_context_writes=false` at startup to
+compare with the old path. To test wraparound, bounds and register contents,
+set `AFRO_PATCHED_SDK` to the patched source tree and run
+`python checks/test_context_writes.py` with a C++23 compiler on PATH.
+
 ## zzzzzzzzzzzzzz-afro-host-vsync.patch (D3D12 presenter and UI, BSD-3)
 
 With `afro_host_vsync` enabled, the presenter publishes the display number

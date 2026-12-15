@@ -9,6 +9,9 @@ Newest first. Versions are in `app/VERSION`.
   With Host VSync, 120 and 240 Hz displays can run at 120 FPS. On 60
   and 180 Hz displays Host VSync keeps a 60 FPS cadence instead.
   Select VSync Off to use the 120 FPS limiter independently of the display.
+- At 120 FPS the overlays now update with each new game frame, cutting
+  redundant redraws on high refresh rate displays. The graphics plugin
+  also spends less CPU time processing common draw commands.
 
 ## 0.3.15 – Host VSync
 - Choose **Host VSync** in Graphics in the launcher, the F1 menu or
