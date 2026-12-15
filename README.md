@@ -191,6 +191,11 @@ try 1x internal resolution or select 60 FPS. For progression or timing
 problems, switch to **30 (original)** and include the level, checkpoint,
 display refresh rate, VSync setting and `afro.log` in your report.
 
+The Europe build speeds up mesh collision checks at every frame rate. If
+you see a collision problem, try running `afrorecomp` with
+`--afro_mesh_bounds=false` and report whether it still happens. The USA
+build uses the original collision routines.
+
 ### 60 FPS
 **The default stays the original 30 FPS.** To play at 60, choose **Settings → Graphics →
 Frame rate → 60**, then OK and Play. You can also change the frame rate and VSync
@@ -723,8 +728,11 @@ unless a maintainer specifically asks.
   reverse-engineering helpers used while mapping the game, `tools/artwork/` the
   setup art and button icons.
 - `checks/` – tests for the setup, launcher and patches: run each `.py` with
-  Python, each `.ps1` with PowerShell, and compile each `.cpp` with any C++17
-  compiler. They need no game files.
+  Python and each `.ps1` with PowerShell. Most C++ checks are standalone.
+  After building the Europe game, run
+  `cmake --build <build-dir> --target test_mesh_bounds` and launch
+  `test_mesh_bounds` from that directory. It uses the generated headers
+  and SDK runtime with synthetic meshes.
 - `patches/rexglue/` – ReXGlue GPU plugin and runtime patches (BSD-3, see its README).
 
 ### Plans

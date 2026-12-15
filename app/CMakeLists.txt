@@ -16,6 +16,7 @@ set(AFRORECOMP_SOURCES
     src/language_picker.cpp
     src/frame_pacing.cpp
     src/afro_menu.cpp
+    src/mesh_bounds.cpp
     src/spawn_guard.cpp
 )
 
@@ -42,3 +43,11 @@ if(NOT EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/region/afro_region.h)
     message(FATAL_ERROR "app/region/afro_region.h is missing: run python tools/region_config.py app")
 endif()
 target_include_directories(afrorecomp PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/region)
+
+# Source snapshots shipped with setup may omit the developer checks.
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../checks/test_mesh_bounds.cpp")
+    add_executable(test_mesh_bounds EXCLUDE_FROM_ALL ../checks/test_mesh_bounds.cpp)
+    target_include_directories(test_mesh_bounds PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} region)
+    target_compile_options(test_mesh_bounds PRIVATE -msse4.1)
+    target_link_libraries(test_mesh_bounds PRIVATE rex::runtime)
+endif()
