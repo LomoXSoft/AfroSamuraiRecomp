@@ -5,6 +5,7 @@
 *.patch text eol=lf
 *.py text eol=lf
 *.sh text eol=lf
+/recomplauncher.json text eol=lf
 *.ico binary
 *.png binary
 # rexglue codegen rewrites this file with LF. A CRLF copy from the setup

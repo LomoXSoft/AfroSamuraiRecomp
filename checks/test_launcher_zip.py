@@ -3,7 +3,7 @@
 
 No game files, network or launcher needed.
 
-- The zip's recomplauncher.json is the repo's manifest plus: the disc as the
+- The zip and repo root use the same recomplauncher.json with the disc as the
   input "game" (Xbox 360 title ID 4E4D07D8, an .iso or a folder), a setup step
   that runs prepare.bat with the copy as ONE argument (keeps_copy drops it on
   rebuilds), the files install.ps1 checks as "done", and the Microsoft license
@@ -47,7 +47,10 @@ def load(name):
 def check_manifest():
     mlz = load("make_launcher_zip")
     base = json.loads((TOOLS / "recomplauncher.json").read_text(encoding="utf-8"))
-    m = mlz.launcher_manifest(base)
+    root = ROOT / "recomplauncher.json"
+    if not root.is_file() or root.read_bytes() != mlz.manifest_bytes(ROOT):
+        fail("refresh the root manifest with python tools/make_launcher_zip.py --sync-manifest")
+    m = json.loads(root.read_bytes())
     for key, value in base.items():
         if key != "folders" and m.get(key) != value:
             fail(f"the zip manifest changed the repo's {key!r}")
@@ -295,6 +298,9 @@ def check_zip():
                     fail(f"zip holds a program or disc file: {n}")
             if b"\r\n" not in z.read("prepare.bat"):
                 fail("prepare.bat in the zip needs CRLF line endings")
+            expected = subprocess.check_output(["git", "-C", str(ROOT), "show", "HEAD:recomplauncher.json"])
+            if z.read("recomplauncher.json") != expected:
+                fail("the launcher zip must ship the exact root manifest from the selected commit")
             m = json.loads(z.read("recomplauncher.json"))
             if m.get("prepare", {}).get("program") != ["prepare.bat"]:
                 fail("the zip's recomplauncher.json has no setup step")

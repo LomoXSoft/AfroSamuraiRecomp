@@ -16,6 +16,7 @@ release zip into the game's folder and runs the zip's own setup step there
 No game files and no program built from them. The build happens on the
 player's PC from their own disc, as with the setup.
 
+  python tools/make_launcher_zip.py --sync-manifest
   python tools/make_launcher_zip.py --ref v0.4.0 --out <folder>
 
 The source is `git archive` of that commit with CRLF line endings, as the
@@ -106,6 +107,24 @@ def launcher_manifest(base: dict) -> dict:
     return out
 
 
+def manifest_bytes(repo: pathlib.Path) -> bytes:
+    base = json.loads((repo / "tools" / "recomplauncher.json").read_text(encoding="utf-8"))
+    return (json.dumps(launcher_manifest(base), indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+
+
+def release_manifest(src: pathlib.Path) -> bytes:
+    expected = manifest_bytes(src)
+    path = src / "recomplauncher.json"
+    if not path.exists():
+        # Tags through v0.4.0 predate the repo-root copy.
+        return expected
+    data = path.read_bytes()
+    if data != expected:
+        raise SystemExit("Stale recomplauncher.json in the selected commit. "
+                         "Run python tools/make_launcher_zip.py --sync-manifest and commit it.")
+    return data
+
+
 def export(repo: pathlib.Path, ref: str, dest: pathlib.Path) -> tuple[str, int]:
     commit = subprocess.run(["git", "-C", str(repo), "rev-parse", "--verify", f"{ref}^{{commit}}"],
                             check=True, capture_output=True, text=True).stdout.strip()
@@ -120,19 +139,28 @@ def export(repo: pathlib.Path, ref: str, dest: pathlib.Path) -> tuple[str, int]:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--ref", default="HEAD")
-    ap.add_argument("--out", type=pathlib.Path, required=True)
+    ap.add_argument("--ref", help="commit to package (default HEAD)")
+    mode = ap.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--out", type=pathlib.Path)
+    mode.add_argument("--sync-manifest", action="store_true",
+                      help="refresh recomplauncher.json from the working tree instead of building a zip")
     ap.add_argument("--repo", type=pathlib.Path, default=HERE.parent)
     args = ap.parse_args()
+    if args.sync_manifest:
+        if args.ref:
+            ap.error("--sync-manifest uses the working tree and does not take --ref")
+        path = args.repo / "recomplauncher.json"
+        path.write_bytes(manifest_bytes(args.repo))
+        print(f"wrote {path}")
+        return
 
     with tempfile.TemporaryDirectory(prefix="afro-launcher-zip-") as tmp:
         src = pathlib.Path(tmp) / "src"
         src.mkdir()
-        commit, when = export(args.repo, args.ref, src)
+        commit, when = export(args.repo, args.ref or "HEAD", src)
         version = (src / "app" / "VERSION").read_text(encoding="utf-8").strip()
         files = load_payload_module().collect(src, src)
-        base = json.loads((src / "tools" / "recomplauncher.json").read_text(encoding="utf-8"))
-        manifest = json.dumps(launcher_manifest(base), indent=2, ensure_ascii=False) + "\n"
+        manifest = release_manifest(src)
         bat = (src / "tools" / "prepare.bat").read_bytes()
         if b"\r\n" not in bat:
             bat = bat.replace(b"\n", b"\r\n")
@@ -150,7 +178,7 @@ def main() -> None:
             z.writestr(info, data)
 
         with zipfile.ZipFile(out, "w") as z:
-            add(z, "recomplauncher.json", manifest.encode("utf-8"))
+            add(z, "recomplauncher.json", manifest)
             add(z, "prepare.bat", bat)
             for rel, data in files:
                 add(z, "src/" + rel, data)

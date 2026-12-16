@@ -1,0 +1,612 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Afro Samurai Recomp",
+  "repo": "LomoXSoft/AfroSamuraiRecomp",
+  "start": {
+    "program": [
+      "game/afrorecomp.exe",
+      "afrorecomp.exe"
+    ],
+    "args": [
+      "--gpu_plugin=xenos"
+    ]
+  },
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your Afro Samurai disc, Europe or USA: the Xbox 360 disc image (.iso), or the folder extracted from it",
+      "help": "The game is built on your PC from it. About 20 GB must be free; the first build takes 20 to 60 minutes.",
+      "formats": [
+        {
+          "type": "file",
+          "extensions": [
+            "iso"
+          ]
+        },
+        {
+          "type": "folder"
+        }
+      ],
+      "check": {
+        "ids": [
+          "4E4D07D8"
+        ]
+      }
+    }
+  ],
+  "prepare": {
+    "program": [
+      "prepare.bat"
+    ],
+    "args": [
+      "--dir={install}",
+      "--game={input:game}"
+    ],
+    "label": "Building the game from your disc",
+    "done": [
+      "{install}/game/afrorecomp.exe",
+      "{install}/game/rexruntime.dll",
+      "{install}/game/rexgpu-xenos.dll"
+    ],
+    "keeps_copy": true,
+    "options": [
+      {
+        "id": "msvc",
+        "label": "Microsoft C++ compiler and Windows SDK",
+        "note": "Downloaded from Microsoft into the game's folder to build the game. Nothing is installed in Windows.",
+        "os": [
+          "windows"
+        ],
+        "required": true,
+        "args": [
+          "--accept-msvc-license"
+        ],
+        "license": {
+          "name": "Microsoft Visual Studio Build Tools license terms",
+          "url": "https://go.microsoft.com/fwlink/?LinkId=2327714"
+        }
+      },
+      {
+        "id": "delete_build_files",
+        "label": "Delete the build tools after building",
+        "note": "Frees about 8 GB. Every update then downloads them again (about 2 GB) and builds the whole game again.",
+        "default": false,
+        "args": [
+          "--delete-build-files"
+        ]
+      }
+    ]
+  },
+  "config": [
+    {
+      "id": "main",
+      "format": "ini",
+      "file": [
+        {
+          "path": "{data}/afro_language.cfg"
+        }
+      ],
+      "new": {
+        "version": "0.4.0",
+        "ask": "0"
+      }
+    }
+  ],
+  "settings": [
+    {
+      "id": "language",
+      "label": "Language",
+      "help": "Language of the game's text and voices.",
+      "defaults": {
+        "language": "1"
+      },
+      "choices": [
+        {
+          "label": "English",
+          "set": {
+            "language": "1"
+          }
+        },
+        {
+          "label": "Español",
+          "set": {
+            "language": "5"
+          }
+        },
+        {
+          "label": "Français",
+          "set": {
+            "language": "4"
+          }
+        },
+        {
+          "label": "Italiano",
+          "set": {
+            "language": "6"
+          }
+        }
+      ],
+      "group": "Language"
+    },
+    {
+      "id": "display",
+      "label": "Display",
+      "help": "Borderless fullscreen switches instantly with Alt+Tab.",
+      "defaults": {
+        "window": "0",
+        "exclusive": "0"
+      },
+      "choices": [
+        {
+          "label": "Borderless fullscreen",
+          "set": {
+            "window": "0",
+            "exclusive": "0"
+          }
+        },
+        {
+          "label": "Window",
+          "set": {
+            "window": "1",
+            "exclusive": "0"
+          }
+        },
+        {
+          "label": "Exclusive fullscreen",
+          "set": {
+            "window": "0",
+            "exclusive": "1"
+          }
+        }
+      ],
+      "group": "Graphics"
+    },
+    {
+      "id": "scale",
+      "label": "Internal resolution",
+      "help": "1x is the original 720p.",
+      "defaults": {
+        "scale": "1"
+      },
+      "choices": [
+        {
+          "label": "1x (720p)",
+          "set": {
+            "scale": "1"
+          }
+        },
+        {
+          "label": "2x (1440p)",
+          "set": {
+            "scale": "2"
+          }
+        },
+        {
+          "label": "3x (2160p)",
+          "set": {
+            "scale": "3"
+          }
+        }
+      ],
+      "group": "Graphics"
+    },
+    {
+      "id": "aspect",
+      "label": "Aspect ratio",
+      "help": "Wider than 16:9 shows more of the scene at the sides (ultrawide screens); menus and HUD stay 16:9 in the middle. Auto takes the shape of the screen. Applies when the game starts.",
+      "defaults": {
+        "aspect": "0"
+      },
+      "choices": [
+        {
+          "label": "16:9 (original)",
+          "set": {
+            "aspect": "0"
+          }
+        },
+        {
+          "label": "21:9 (ultrawide)",
+          "set": {
+            "aspect": "1"
+          }
+        },
+        {
+          "label": "32:9 (super ultrawide)",
+          "set": {
+            "aspect": "2"
+          }
+        },
+        {
+          "label": "Auto (the screen's shape)",
+          "set": {
+            "aspect": "3"
+          }
+        }
+      ],
+      "group": "Graphics"
+    },
+    {
+      "id": "fps",
+      "label": "Frame rate",
+      "help": "Choose 30, 60 or experimental 120 FPS, then select VSync. Changing the frame rate resets VSync to its default for that rate.",
+      "defaults": {
+        "fps": "0",
+        "vsync": "0"
+      },
+      "choices": [
+        {
+          "label": "30 (original)",
+          "set": {
+            "fps": "0",
+            "vsync": "0"
+          }
+        },
+        {
+          "label": "60",
+          "set": {
+            "fps": "60",
+            "vsync": "1"
+          }
+        },
+        {
+          "label": "120 (experimental)",
+          "set": {
+            "fps": "120",
+            "vsync": "1"
+          }
+        }
+      ],
+      "group": "Graphics"
+    },
+    {
+      "id": "vsync",
+      "label": "VSync",
+      "help": "For 120 FPS, use Off or Host VSync on a 120 or 240 Hz display. Host VSync uses 60 FPS on 60 and 180 Hz displays and the frame limiter on other rates. On uses the original game timer.",
+      "defaults": {
+        "vsync": "0"
+      },
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "vsync": "0"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "vsync": "1"
+          }
+        },
+        {
+          "label": "Host VSync",
+          "set": {
+            "vsync": "2"
+          }
+        }
+      ],
+      "group": "Graphics"
+    },
+    {
+      "id": "upscale",
+      "label": "Upscaling",
+      "help": "FSR 1 gives sharper edges when the screen is larger than the game's picture (720p at 1x internal resolution). CAS sharpens the picture.",
+      "defaults": {
+        "upscale": "0"
+      },
+      "choices": [
+        {
+          "label": "Bilinear (original)",
+          "set": {
+            "upscale": "0"
+          }
+        },
+        {
+          "label": "AMD FSR 1",
+          "set": {
+            "upscale": "1"
+          }
+        },
+        {
+          "label": "AMD CAS",
+          "set": {
+            "upscale": "2"
+          }
+        }
+      ],
+      "group": "Graphics"
+    },
+    {
+      "id": "fsr_sharpness",
+      "label": "FSR sharpness",
+      "group": "Graphics",
+      "help": "Only with AMD FSR 1, in percent: 100 is the sharpest, 90 is FSR's default.",
+      "slider": {
+        "key": "fsr_sharpness",
+        "min": 0,
+        "max": 100,
+        "step": 5,
+        "format": "%d"
+      },
+      "defaults": {
+        "fsr_sharpness": "90"
+      }
+    },
+    {
+      "id": "cas_sharpness",
+      "label": "CAS sharpness",
+      "group": "Graphics",
+      "help": "AMD CAS, and FSR 1 when the screen is not larger than the game's picture, in percent: 0 is CAS's lightest sharpening (default), 100 the strongest.",
+      "slider": {
+        "key": "cas_sharpness",
+        "min": 0,
+        "max": 100,
+        "step": 5,
+        "format": "%d"
+      },
+      "defaults": {
+        "cas_sharpness": "0"
+      }
+    },
+    {
+      "id": "fxaa",
+      "label": "Anti-aliasing",
+      "help": "FXAA smooths jagged edges of the game's picture. Extreme is the stronger, slower variant.",
+      "defaults": {
+        "fxaa": "0"
+      },
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "fxaa": "0"
+          }
+        },
+        {
+          "label": "FXAA",
+          "set": {
+            "fxaa": "1"
+          }
+        },
+        {
+          "label": "FXAA (extreme quality)",
+          "set": {
+            "fxaa": "2"
+          }
+        }
+      ],
+      "group": "Graphics"
+    },
+    {
+      "id": "difficulty",
+      "label": "Difficulty",
+      "help": "Game Journalist: you can't die.",
+      "defaults": {
+        "difficulty": "0"
+      },
+      "choices": [
+        {
+          "label": "Normal",
+          "set": {
+            "difficulty": "0"
+          }
+        },
+        {
+          "label": "Game Journalist",
+          "set": {
+            "difficulty": "1"
+          }
+        }
+      ],
+      "group": "Gameplay"
+    },
+    {
+      "id": "lore",
+      "label": "Loading screens",
+      "help": "Full lore plays the loading story once; any button continues.",
+      "defaults": {
+        "lore": "0"
+      },
+      "choices": [
+        {
+          "label": "Full lore",
+          "set": {
+            "lore": "0"
+          }
+        },
+        {
+          "label": "Fast",
+          "set": {
+            "lore": "1"
+          }
+        }
+      ],
+      "group": "Gameplay"
+    },
+    {
+      "id": "control",
+      "label": "Controls",
+      "help": "Auto: keyboard and mouse, a controller takes over when used.",
+      "defaults": {
+        "control": "0"
+      },
+      "choices": [
+        {
+          "label": "Auto",
+          "set": {
+            "control": "0"
+          }
+        },
+        {
+          "label": "Controller",
+          "set": {
+            "control": "1"
+          }
+        },
+        {
+          "label": "Keyboard",
+          "set": {
+            "control": "2"
+          }
+        }
+      ],
+      "group": "Controls"
+    },
+    {
+      "id": "invert_x",
+      "label": "Camera X axis",
+      "help": "Same as the game's Options > Camera. Unset: as in your save.",
+      "defaults": {
+        "invert_x": "0"
+      },
+      "choices": [
+        {
+          "label": "Default",
+          "set": {
+            "invert_x": "0"
+          }
+        },
+        {
+          "label": "Invert",
+          "set": {
+            "invert_x": "1"
+          }
+        }
+      ],
+      "group": "Controls"
+    },
+    {
+      "id": "invert_y",
+      "label": "Camera Y axis",
+      "help": "Same as the game's Options > Camera. Unset: as in your save.",
+      "defaults": {
+        "invert_y": "0"
+      },
+      "choices": [
+        {
+          "label": "Default",
+          "set": {
+            "invert_y": "0"
+          }
+        },
+        {
+          "label": "Invert",
+          "set": {
+            "invert_y": "1"
+          }
+        }
+      ],
+      "group": "Controls"
+    },
+    {
+      "id": "mouse_sensitivity",
+      "label": "Mouse sensitivity",
+      "group": "Controls",
+      "help": "How far the camera turns with the mouse. 100 is 1.00x.",
+      "slider": {
+        "key": "mouse_sensitivity",
+        "min": 10,
+        "max": 500,
+        "step": 5,
+        "format": "%d"
+      },
+      "defaults": {
+        "mouse_sensitivity": "200"
+      }
+    },
+    {
+      "id": "mouse_deadzone",
+      "label": "Mouse dead zone",
+      "group": "Controls",
+      "help": "Small mouse moves below this are ignored. 100 is 1.00.",
+      "slider": {
+        "key": "mouse_deadzone",
+        "min": 0,
+        "max": 80,
+        "step": 1,
+        "format": "%d"
+      },
+      "defaults": {
+        "mouse_deadzone": "55"
+      }
+    },
+    {
+      "id": "mouse_smoothing",
+      "label": "Mouse smoothing",
+      "group": "Controls",
+      "help": "Milliseconds of mouse movement averaged for the camera.",
+      "slider": {
+        "key": "mouse_smoothing_ms",
+        "min": 1,
+        "max": 50,
+        "step": 1,
+        "format": "%d"
+      },
+      "defaults": {
+        "mouse_smoothing_ms": "5"
+      }
+    }
+  ],
+  "groups": [
+    {
+      "id": "Language"
+    },
+    {
+      "id": "Graphics"
+    },
+    {
+      "id": "Gameplay"
+    },
+    {
+      "id": "Controls"
+    }
+  ],
+  "saves": [
+    "{data}/B13EBABEBABEBABE/4E4D07D8",
+    "{data}/achievements"
+  ],
+  "folders": {
+    "game": [
+      {
+        "path": "{install}/game"
+      }
+    ],
+    "saves": [
+      {
+        "path": "{data}"
+      }
+    ],
+    "logs": [
+      {
+        "path": "{install}"
+      }
+    ]
+  },
+  "actions": [
+    {
+      "id": "open_saves",
+      "label": "Open saves folder",
+      "open": "saves"
+    },
+    {
+      "id": "open_logs",
+      "label": "Open log folder",
+      "open": "logs"
+    },
+    {
+      "id": "cache",
+      "label": "Shader cache",
+      "help": "Shaders the game built, so later scenes don't stutter. Clearing only helps if graphics look wrong after an update.",
+      "clear": "saves/cache"
+    }
+  ],
+  "system": {
+    "windows": {
+      "version": "10",
+      "graphics": {
+        "d3d12": "11_0"
+      }
+    }
+  }
+}

@@ -633,6 +633,11 @@ GPU diagnostics). Any ReXGlue cvar can also be passed on the
 command line, e.g. `--render_target_path_d3d12=rov`.
 
 ### RecompLauncher
+The [release manifest](recomplauncher.json) is also at the top of the Windows x64 ZIP.
+To update it after editing [standalone settings](tools/recomplauncher.json) or the
+launcher setup step, run `python tools/make_launcher_zip.py --sync-manifest`
+and commit the generated file.
+
 The game can be played from [RecompLauncher](https://recomplauncher.com). From
 v0.3.13 each release has `AfroSamuraiRecomp-v<version>-Windows-x64.zip` for it:
 the launcher unpacks that zip into the game's folder and builds the game there
