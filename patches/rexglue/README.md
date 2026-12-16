@@ -1,5 +1,22 @@
 # ReXGlue GPU plugin and runtime patches
 
+## zzzzzzzzzzzzzzzz-afro-gpu-batches.patch (GPU plugin, BSD-3)
+
+The D3D12 command processor compares float and Boolean/loop constants
+bit for bit as it swaps incoming words into the register file on x64.
+An identical packet leaves the buffer's current dirty flag alone. Changed
+packets use the existing shader usage checks. Fetch constants still
+invalidate texture and vertex bindings as before.
+
+Shared memory requests for one range use a stack slot. The same code
+validates, sorts and merges ranges, checks residency under the existing
+lock and queues any missing pages for upload.
+
+To test in a developer prompt, set `AFRO_PATCHED_SDK` to the patched SDK
+source directory and run `python checks/test_gpu_batches.py`. The test
+compiles the patched constant copy and range merge code with Clang
+and compares their results against synthetic inputs.
+
 ## afro-clock-wait.patch (runtime, BSD-3)
 
 The kernel updates the guest timestamp every millisecond. On Windows the

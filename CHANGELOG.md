@@ -12,6 +12,8 @@ Newest first. Versions are in `app/VERSION`.
 - At 120 FPS the overlays now update with each new game frame, cutting
   redundant redraws on high refresh rate displays. The graphics plugin
   also spends less CPU time processing common draw commands.
+- The graphics plugin avoids redundant shader uploads and temporary heap
+  allocations for single vertex and index buffer requests.
 - On Windows, the runtime uses a high-resolution timer when available to
   reduce CPU use between guest clock updates at all frame rates.
 - The Europe build skips detailed collision calls for triangles outside
