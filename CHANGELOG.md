@@ -2,7 +2,7 @@
 
 Newest first. Versions are in `app/VERSION`.
 
-## 0.4.0 – 120 FPS (in development)
+## 0.4.0 – Experimental 120 FPS and performance improvements
 - Added **120 (experimental)** to Graphics in the game launcher, F1 menu
   and RecompLauncher. Existing 30 and 60 FPS settings carry over.
 - 120 FPS uses a shorter simulation step and adapts to slower frames.

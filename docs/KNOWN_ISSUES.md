@@ -5,6 +5,8 @@ and from reports, not from an independent full playthrough. Older lists are in
 the Git history and the release notes in `docs/releases/`.
 
 ## Game
+- 120 FPS is experimental. If timing or progression breaks, retry the checkpoint
+  at 30 FPS. USA and Linux/Proton gameplay at 120 FPS still need testing.
 - At 60 FPS, scenes that show two camera views at once can still drop below 60.
 - Two places break at 60 FPS only (player report, v0.3.14; not reproduced yet).
   Switch **Frame rate** to 30 for that part, then back to 60:
