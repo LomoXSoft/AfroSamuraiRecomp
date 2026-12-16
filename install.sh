@@ -307,8 +307,8 @@ mapfile -t PATCHES < <(printf '%s\n' "$REPO/patches/rexglue/"*.patch | LC_ALL=C 
   idx=$(mktemp)
   stack_only=1
   GIT_INDEX_FILE=$idx git read-tree HEAD
-  GIT_INDEX_FILE=$idx git add -u >/dev/null 2>&1 || true
-  GIT_INDEX_FILE=$idx git add -A -- src include >/dev/null 2>&1 || true
+  # Only these two directories contain patch targets. Avoid walking submodules.
+  GIT_INDEX_FILE=$idx git add -A -- src include >/dev/null 2>&1 || stack_only=0
   for (( i=${#PATCHES[@]}-1; i>=0; i-- )); do
     GIT_INDEX_FILE=$idx git apply --ignore-whitespace --reverse --cached "${PATCHES[$i]}" >/dev/null 2>&1 || stack_only=0
   done

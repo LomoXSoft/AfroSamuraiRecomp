@@ -57,4 +57,22 @@ for name in ("OpenProcess(", "CreateToolhelp32Snapshot", "Process32"):
         fail(f"setup UI uses {name}")
 if "kSource" in cpp:
     fail("source choice page returned")
+# The bootstrap and Ninja must agree on the sorted codegen inputs.
+build = (root / "tools/build_win.bat").read_text(encoding="utf-8")
+if r'codegen "%CD%\afrorecomp_manifest.toml"' not in build:
+    fail("Windows bootstrap must pass the absolute manifest path used by CMake")
+
+# Keep the scratch index complete if a new patch starts touching another tree.
+for patch in (root / "patches/rexglue").glob("*.patch"):
+    for line in patch.read_text(encoding="utf-8").splitlines():
+        if line.startswith(("--- ", "+++ ")):
+            path = line[4:].split("\t")[0]
+            if path != "/dev/null" and not path.startswith(
+                ("a/src/", "b/src/", "a/include/", "b/include/")
+            ):
+                fail(f"{patch.name} targets {path} outside the patch check index")
+for script in ("tools/build_gpu_plugin.bat", "install.sh"):
+    text = (root / script).read_text(encoding="utf-8")
+    if "git add -A -- src include" not in text or "git add -u " in text:
+        fail(f"{script} must limit the SDK patch check to src and include")
 print("update contract: ok")

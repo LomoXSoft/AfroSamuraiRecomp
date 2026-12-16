@@ -20,6 +20,8 @@ Newest first. Versions are in `app/VERSION`.
   the query bounds, reducing CPU work in combat at all frame rates.
 - The Europe build prepares the graphics buffer before writing batches of
   quads, reducing CPU stalls during combat.
+- Setup skips unrelated SDK submodules when checking patches. Windows
+  builds also reuse the first code generation pass when CMake starts.
 
 ## 0.3.15 – Host VSync
 - Choose **Host VSync** in Graphics in the launcher, the F1 menu or

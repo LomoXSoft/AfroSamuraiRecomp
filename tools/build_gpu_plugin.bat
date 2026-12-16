@@ -15,8 +15,10 @@ rem Whole stack already in the tree? Reverse-apply all patches (last first) one 
 rem on a scratch index (the working tree is not touched): robust to later patches touching the
 rem same lines. If that works, every patch is stamped as applied.
 set "GIT_INDEX_FILE=%TEMP%\afro-patch-check.idx"
-git read-tree HEAD && git add -u >nul 2>&1 && git add -A -- src include >nul 2>&1
-set AFRO_STAMP_ONLY=1
+rem All patches touch src or include. A repository-wide add also scans
+rem every third-party submodule, even when no patch has changed.
+set "AFRO_STAMP_ONLY="
+git read-tree HEAD && git add -A -- src include >nul 2>&1 && set AFRO_STAMP_ONLY=1
 for /f "delims=" %%F in ('dir /b /o-n "%~dp0..\patches\rexglue\*.patch"') do git apply --ignore-whitespace --reverse --cached "%~dp0..\patches\rexglue\%%F" >nul 2>&1 || set AFRO_STAMP_ONLY=
 del "%GIT_INDEX_FILE%" >nul 2>&1
 set "GIT_INDEX_FILE="
