@@ -84,10 +84,10 @@ def main() -> None:
         if need not in names:
             raise SystemExit(f"snapshot missing {need}")
     version = dict(files)["app/VERSION"].decode("utf-8").strip()
-    if version != "0.4.0":
+    if version != "0.4.1":
         raise SystemExit(f"snapshot VERSION is {version!r}")
     ps1 = dict(files)["tools/install.ps1"].decode("utf-8")
-    if "Refusing -Ref main" not in ps1 or "$LOCAL_TREE_VERSION = '0.4.0'" not in ps1:
+    if "Refusing -Ref main" not in ps1 or "$LOCAL_TREE_VERSION = '0.4.1'" not in ps1:
         raise SystemExit("snapshot install.ps1 is not the local-tree build")
     if args.out.name != f"AfroSamuraiRecomp-setup-v{version}-files.bin":
         raise SystemExit(f"--out must be named AfroSamuraiRecomp-setup-v{version}-files.bin (the setup downloads that name)")

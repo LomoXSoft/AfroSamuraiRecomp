@@ -46,6 +46,8 @@ def test_archive(path, root):
                        for n in tar.getnames())
         tar.extractall(root, filter="data")
     manifest = json.loads((root / "recomplauncher.json").read_bytes())
+    version = (root / "src/app/VERSION").read_text().strip()
+    assert manifest["config"][0]["new"]["version"] == version
     original = json.loads((ROOT / "recomplauncher.json").read_bytes())
     for key in ("config", "settings", "saves", "actions"):
         assert manifest[key] == original[key]

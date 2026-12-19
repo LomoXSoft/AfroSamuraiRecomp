@@ -4,6 +4,16 @@ For the current version (`app/VERSION`). These come from test runs on one PC
 and from reports, not from an independent full playthrough. Older lists are in
 the Git history and the release notes in `docs/releases/`.
 
+## Linux and Steam Deck
+- RecompLauncher Easy Setup is experimental. Use the Linux x64 archive.
+  If the launcher offers the Windows ZIP or a source folder, follow the
+  [manual setup instructions](../README.md#linux-and-steam-deck-easy-setup-experimental).
+- The game can close on startup if Proton cannot open an audio output.
+  This happened on a minimal Ubuntu installation. Check that the system
+  has a working audio device and the PulseAudio and ALSA client libraries.
+- The launcher flow was tested on Ubuntu under WSL2 with software rendering.
+  Steam Deck performance, controller navigation and audio still need testing.
+
 ## Game
 - 120 FPS is experimental. If timing or progression breaks, retry the checkpoint
   at 30 FPS. USA and Linux/Proton gameplay at 120 FPS still need testing.

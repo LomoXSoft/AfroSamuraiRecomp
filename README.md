@@ -9,11 +9,10 @@ Europe and USA, title ID 4E4D07D8) to native Windows x64 using
 **This repository contains no game files.** You need your own original disc
 (or an ISO you dumped from it). The game executable is not released: it
 contains code translated from the game, so everyone builds it from their own copy.
-The only program attached to a release is `AfroSamuraiRecomp-setup-v0.4.0.exe`, the setup installer.
-Next to it is `AfroSamuraiRecomp-setup-v0.4.0-files.bin`, the project's source files, which the
-setup downloads by itself. `AfroSamuraiRecomp-v0.4.0-Windows-x64.zip` holds the same
-source with a build step for [RecompLauncher](#recomplauncher), and the Linux files
-are for [Linux and SteamOS](#linux-and-steamos-proton).
+The Windows setup downloads its matching source package automatically.
+[RecompLauncher](#recomplauncher) has separate Windows and Linux downloads.
+On Steam Deck, see [Easy Setup](#linux-and-steam-deck-easy-setup-experimental)
+or the [standalone Linux installer](#linux-and-steamos-proton).
 
 ## Quick start
 
@@ -28,13 +27,13 @@ are for [Linux and SteamOS](#linux-and-steamos-proton).
   and a generic controller; others SDL recognises may work), or keyboard and mouse.
 
 ### Install
-1. Download **[`AfroSamuraiRecomp-setup-v0.4.0.exe`](https://github.com/LomoXSoft/AfroSamuraiRecomp/releases/download/v0.4.0/AfroSamuraiRecomp-setup-v0.4.0.exe)**
+1. Download **[`AfroSamuraiRecomp-setup-v0.4.1.exe`](https://github.com/LomoXSoft/AfroSamuraiRecomp/releases/download/v0.4.1/AfroSamuraiRecomp-setup-v0.4.1.exe)**
    from the [latest release](https://github.com/LomoXSoft/AfroSamuraiRecomp/releases/latest).
    That file is the setup program, not the game. It builds the game on your PC from your disc.
-   When you press **Install** it downloads `AfroSamuraiRecomp-setup-v0.4.0-files.bin` (the project's source
+   When you press **Install** it downloads `AfroSamuraiRecomp-setup-v0.4.1-files.bin` (the project's source
    files, about 2 MB) from the same release and checks it against the SHA-256 built into the
    setup. Without internet at that moment, download that file too and put it next to the setup.
-2. Run `AfroSamuraiRecomp-setup-v0.4.0.exe`. Choose a language, then **Install**.
+2. Run `AfroSamuraiRecomp-setup-v0.4.1.exe`. Choose a language, then **Install**.
 3. Choose a folder, then your ISO or the extracted game folder (`default.xex` must be inside it).
 4. Accept the Microsoft Visual Studio Build Tools license (the box starts unchecked). Shortcuts are optional. You can keep the downloaded tools or delete them when setup finishes. Deleting them does not remove `game`, the extracted game, the logs, your ISO, or your saves.
 5. The window says this takes several minutes. It does not promise a fixed duration.
@@ -45,7 +44,7 @@ Nothing is installed system-wide and no admin rights are needed. To uninstall,
 delete the install folder and the shortcuts. Saves are not in that folder.
 
 ### Update
-Run `AfroSamuraiRecomp-setup-v0.4.0.exe` again, choose **Update**, and select the existing installation
+Run `AfroSamuraiRecomp-setup-v0.4.1.exe` again, choose **Update**, and select the existing installation
 folder (the one that contains `game\Play.bat`). Close the game first. If
 `gamedata\default.xex` is already there, the ISO is not asked for again. Tools
 still on disk are reused, and only missing tools are downloaded again. The
@@ -66,7 +65,7 @@ delete them. Details: [Saves](#saves). Started from
 the game's folder instead.
 
 ### If something goes wrong
-- If the window says **Installation did not finish**, read the details (shown by default) and `install.log` in the install folder. Run `AfroSamuraiRecomp-setup-v0.4.0.exe` again. Use **Update** when that folder already contains `game\Play.bat`, and close the game first. **Back** on the failure page returns to the summary and does not start the build by itself. This is not a promise that an interrupted download always resumes.
+- If the window says **Installation did not finish**, read the details (shown by default) and `install.log` in the install folder. Run `AfroSamuraiRecomp-setup-v0.4.1.exe` again. Use **Update** when that folder already contains `game\Play.bat`, and close the game first. **Back** on the failure page returns to the summary and does not start the build by itself. This is not a promise that an interrupted download always resumes.
 - [`install.bat`](https://raw.githubusercontent.com/LomoXSoft/AfroSamuraiRecomp/main/install.bat) is a separate console fallback. See [Console installer](#console-installer). Without `-Ref` it builds `main`.
 - The game log is `afro.log` in the install folder.
 - If an antivirus warns about the setup: it is not signed, and it starts PowerShell
@@ -135,7 +134,7 @@ Xenia). This repository holds only the project configuration (function
 boundaries, hooks), a small launcher, build scripts and a GPU plugin patch.
 
 ### Status and limitations
-Preview (**0.4.0**). The default is the original 30 FPS at 720p. **60 FPS** is a
+Preview (**0.4.1**). The default is the original 30 FPS at 720p. **60 FPS** is a
 supported option (see [60 FPS](#60-fps)): gameplay, cutscenes and dialogue scenes were
 played at 60 on one PC, also at 2x resolution. That is not an independent playthrough
 of the whole game.
@@ -248,16 +247,16 @@ Please attach that log to the issue.
 
 ### Console installer
 `install.bat` is a fallback for a source checkout. The program players download
-is [`AfroSamuraiRecomp-setup-v0.4.0.exe`](https://github.com/LomoXSoft/AfroSamuraiRecomp/releases/download/v0.4.0/AfroSamuraiRecomp-setup-v0.4.0.exe)
+is [`AfroSamuraiRecomp-setup-v0.4.1.exe`](https://github.com/LomoXSoft/AfroSamuraiRecomp/releases/download/v0.4.1/AfroSamuraiRecomp-setup-v0.4.1.exe)
 from the [latest release](https://github.com/LomoXSoft/AfroSamuraiRecomp/releases/latest).
-That setup builds the source in `AfroSamuraiRecomp-setup-v0.4.0-files.bin` from the same release, which it
+That setup builds the source in `AfroSamuraiRecomp-setup-v0.4.1-files.bin` from the same release, which it
 accepts only with the SHA-256 it was built with. It does not clone public `main`.
 
 When it asks its questions interactively, `install.bat` with no `-Ref` builds the
 `main` branch. With `-NonInteractive` it refuses to build `main`, both with no
 `-Ref` and with `-Ref main`: pass an explicit `-Ref` that is not `main`, or
-`-LocalTree` with a 0.4.0 source tree. To build the tagged 0.4.0 source from the
-console installer, pass `-Ref v0.4.0`.
+`-LocalTree` with a 0.4.1 source tree. To build the tagged 0.4.1 source from the
+console installer, pass `-Ref v0.4.1`.
 
 1. Make an ISO of your own Afro Samurai disc (Europe or USA), or use an extracted folder
    that contains `default.xex` (see [Getting your game files](#getting-your-game-files)).
@@ -272,7 +271,7 @@ console installer, pass `-Ref v0.4.0`.
    records that language in `game\afro_language.cfg`.
 5. At the end it can delete the toolchain, ReXGlue SDK and source, build files, and
    downloads, and keep `<root>\game`, `<root>\gamedata`, and the logs. Your ISO and
-   your saves are not part of that delete. A later **Update** in `AfroSamuraiRecomp-setup-v0.4.0.exe`
+   your saves are not part of that delete. A later **Update** in `AfroSamuraiRecomp-setup-v0.4.1.exe`
    downloads again only the tools that are missing and keeps the extracted game.
 
 What the installer does (`tools/install.ps1`, run with the PowerShell execution
@@ -296,7 +295,7 @@ Visual Studio installer changes) and nothing is uploaded. Downloads are about
 and about 2 GB of ReXGlue source; the whole folder ends up around 12-13 GB
 (`<root>\downloads` can be deleted afterwards). A run takes several minutes; there is
 no fixed duration. The console shows its own progress lines. A normal console re-run
-skips steps already stamped in `<root>\.install`. **Update** in `AfroSamuraiRecomp-setup-v0.4.0.exe` clears
+skips steps already stamped in `<root>\.install`. **Update** in `AfroSamuraiRecomp-setup-v0.4.1.exe` clears
 the compile stamps and rebuilds the program. Neither path promises that an interrupted
 download always resumes. The log is `<root>\install.log`. To uninstall, delete the
 install folder and the shortcuts. Saves stay in `Documents\afrorecomp`
@@ -308,7 +307,9 @@ Command-line options (`install.bat -Option value`): `-InstallDir <dir>` (full in
 instead of an ISO.
 
 ### Linux and SteamOS (Proton)
-**New in 0.3.7. Tested on a Steam Machine under Proton**: the game runs in
+For RecompLauncher, see [Linux Easy Setup](#linux-and-steam-deck-easy-setup-experimental).
+
+**Standalone installer. Tested on a Steam Machine under Proton**: the game runs in
 60 FPS mode at 1440p, with some drops to 40–50 FPS in places. Not tested on a
 Steam Deck yet. `install.sh` builds the same
 **Windows** game on Linux from your own disc, for Steam Deck, Steam Machine and
@@ -323,10 +324,10 @@ runtime and Windows SDK (Microsoft license, asked first), the ReXGlue SDK
 nightly and the ReXGlue source. About 20 GB must be free.
 
 **One click:** from the [latest release](https://github.com/LomoXSoft/AfroSamuraiRecomp/releases/latest),
-download [`AfroSamuraiRecomp-Linux-v0.4.0.desktop`](https://github.com/LomoXSoft/AfroSamuraiRecomp/releases/download/v0.4.0/AfroSamuraiRecomp-Linux-v0.4.0.desktop) in Desktop Mode and
+download [`AfroSamuraiRecomp-Linux-v0.4.1.desktop`](https://github.com/LomoXSoft/AfroSamuraiRecomp/releases/download/v0.4.1/AfroSamuraiRecomp-Linux-v0.4.1.desktop) in Desktop Mode and
 double-click it (if it opens as text: *Properties → Permissions → Is
 executable*). It opens a terminal, downloads that release's
-`afrorecomp-linux-src-v0.4.0.tar.gz`, checks its SHA-256 and runs its
+`afrorecomp-linux-src-v0.4.1.tar.gz`, checks its SHA-256 and runs its
 `install.sh`, with `--update` when `~/Games/AfroSamuraiRecomp` is already
 installed. It was tested in WSL, not yet by double-clicking it on SteamOS.
 
@@ -357,8 +358,7 @@ Options: `--dir <folder>`, `--iso <file>` or `--gamedata <folder>` (an
 extracted disc), `--accept-msvc-license`, `--language en|es|fr|it`,
 `--jobs <n>` (fewer parallel compiles if memory is tight), `--cleanup` /
 `--keep-build-files`, `--yes` (no questions). On the test PC (8 threads) a clean
-build takes about 6 minutes plus downloads; a Steam Deck was not timed yet
-(about 8–11 minutes expected).
+build takes about 6 minutes plus downloads. Steam Deck build time is unknown.
 
 **Update:** get the new source (`git pull`), then run
 `./install.sh --update --dir <install folder>`. It keeps the extracted game,
@@ -633,6 +633,9 @@ GPU diagnostics). Any ReXGlue cvar can also be passed on the
 command line, e.g. `--render_target_path_d3d12=rov`.
 
 ### RecompLauncher
+
+#### Windows Easy Setup
+
 The [release manifest](recomplauncher.json) is also at the top of the Windows x64 ZIP.
 To update it after editing [standalone settings](tools/recomplauncher.json) or the
 launcher setup step, run `python tools/make_launcher_zip.py --sync-manifest`
@@ -672,17 +675,19 @@ game's page.
 
 #### Linux and Steam Deck Easy Setup (experimental)
 
-The published v0.4.0 Windows ZIP still stops under Proton. For that release use
-the [standalone Linux installer](#linux-and-steamos-proton). The experimental
-Linux launcher archive runs setup on Linux and uses Proton for the built game.
-It needs the same build tools and disk space as the standalone installer.
+Use `AfroSamuraiRecomp-v0.4.1-Linux-x64.tar.gz` for RecompLauncher.
+Setup runs on Linux and starts the finished game through Proton. Allow 20 GiB
+of free space on a Linux filesystem. The USA disc was tested on Ubuntu under
+WSL2 with GE-Proton. A physical Steam Deck has yet to be tested.
 
 1. In Desktop Mode install Proton through Steam or GE-Proton through
    RecompLauncher. The Linux launch script also supports `umu-run`.
-2. For local testing, unpack `AfroSamuraiRecomp-v<version>-Linux-x64.tar.gz`
-   into its own empty folder on a Linux filesystem. In RecompLauncher add
-   that folder as a local build. The folder should contain `prepare.sh`,
-   `play.sh` and `recomplauncher.json`.
+2. Choose the Linux x64 download in RecompLauncher. If the catalog only
+   offers the Windows ZIP or the standalone source archive, download the
+   [Linux Easy Setup archive](https://github.com/LomoXSoft/AfroSamuraiRecomp/releases/download/v0.4.1/AfroSamuraiRecomp-v0.4.1-Linux-x64.tar.gz)
+   and extract it to its own empty folder. In RecompLauncher enable
+   **Settings → Developers → Developer tools**, then use **Add a build**.
+   Choose the folder containing `prepare.sh`, `play.sh` and `recomplauncher.json`.
 3. In Easy Setup select your European or USA Xbox 360 ISO or the extracted
    disc folder containing `default.xex`, `common` and `xbox2`. Selecting the
    RecompLauncher installation folder here will fail the disc check.
@@ -694,7 +699,9 @@ Setup writes its build log to `.afro-build/install.log`. Play uses a private
 Proton prefix in `.proton`. Saves and settings use the launcher's data folder.
 See [Linux packaging and tests](tools/linux/README.md) for developer instructions.
 
-An installation made with the setup works too: in RecompLauncher, Settings → Developers →
+#### Adding a Windows setup installation
+
+An installation made with the Windows setup works too: in RecompLauncher, Settings → Developers →
 Developer tools, then **Add a build** and pick the installation folder (the one
 holding `game` and `gamedata`, so the launcher also finds `afro.log`). The setup puts a
 `recomplauncher.json` in the installation folder and next to `afrorecomp.exe`. RecompLauncher starts the game and shows its settings
@@ -750,7 +757,7 @@ unless a maintainer specifically asks.
 - `app/` – ReXGlue project: manifest, `afro_functions.toml` (extra function
   boundaries), `afro_hooks.toml` (mid-asm hooks), launcher and hooks in `src/`.
   These use Europe addresses; `regions/usa.toml` maps each one to the USA disc.
-- `install.bat`, `tools/install.ps1` – console installer. `tools/afrosetup.cpp` builds the graphical setup. The release file is `AfroSamuraiRecomp-setup-v0.4.0.exe`, not committed.
+- `install.bat`, `tools/install.ps1` – console installer. `tools/afrosetup.cpp` builds the graphical setup. The release file is `AfroSamuraiRecomp-setup-v0.4.1.exe`, not committed.
 - `tools/build_release_setup.ps1` – builds that release file from one commit (a `git archive` export, clang 20.1.8). `.github/workflows/setup.yml` runs it on GitHub Actions when started by hand. It uploads the setup as a workflow artifact with a build provenance attestation, and attaches it to a release only while that release is a draft.
 - `tools/` – build/run scripts and helpers (`xiso_extract.py`, `xex_to_pe.py`,
   `gen_switch_tables.py`, `extract_icon.py`); `tools/analysis/` has the

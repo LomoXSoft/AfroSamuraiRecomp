@@ -9,7 +9,7 @@ No game files, network or launcher needed.
   rebuilds), the files install.ps1 checks as "done", and the Microsoft license
   as a required tick that only passes --accept-msvc-license.
 - prepare.bat forwards its arguments untouched, stops under Wine/Proton with a
-  pointer to install.sh, and has no ( ) blocks (disc paths have brackets).
+  pointer to Linux Easy Setup and install.sh, and has no ( ) blocks (disc paths have brackets).
 - prepare.ps1 turns each launcher argument into the install.ps1 option it
   means (checked against a stub install.ps1, on Windows).
 - install.ps1 -Prepare prints "progress" with a dot whatever the culture,
@@ -51,6 +51,9 @@ def check_manifest():
     if not root.is_file() or root.read_bytes() != mlz.manifest_bytes(ROOT):
         fail("refresh the root manifest with python tools/make_launcher_zip.py --sync-manifest")
     m = json.loads(root.read_bytes())
+    version = (ROOT / "app" / "VERSION").read_text(encoding="utf-8").strip()
+    if m["config"][0]["new"]["version"] != version:
+        fail("the launcher settings version must match app/VERSION")
     for key, value in base.items():
         if key != "folders" and m.get(key) != value:
             fail(f"the zip manifest changed the repo's {key!r}")
@@ -181,9 +184,12 @@ def check_bat():
         fail("prepare.bat must run src\\tools\\prepare.ps1 with %* forwarded untouched")
     if "-ExecutionPolicy Bypass" not in run[0] or "-NonInteractive" not in run[0]:
         fail("prepare.bat must run PowerShell non-interactive with the policy bypassed for itself")
-    if not any("Software\\Wine" in l for l in code) or "goto wine" not in text or ":wine" not in text:
+    if not any("Software\\Wine" in l for l in code) or "goto wine" not in text or ":wine" not in lines:
         fail("prepare.bat must stop under Wine/Proton before PowerShell")
-    if "install.sh" not in text:
+    wine = "\n".join(lines[lines.index(":wine") + 1:])
+    if "Linux x64 Easy Setup" not in wine or "#linux-and-steam-deck-easy-setup-experimental" not in wine:
+        fail("prepare.bat must direct Proton users to the Linux launcher package")
+    if "install.sh" not in wine:
         fail("prepare.bat must point Linux players to install.sh")
     if not any(l.lower() == "exit /b %errorlevel%" for l in code):
         fail("prepare.bat must return PowerShell's exit code")

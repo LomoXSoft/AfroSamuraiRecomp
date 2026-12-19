@@ -17,7 +17,7 @@
       its questions. It waits for
       Enter at the end so the window stays readable.
 
-usage: python3 tools/linux/make_release_assets.py --ref v0.4.0 --out <dir>
+usage: python3 tools/linux/make_release_assets.py --ref v0.4.1 --out <dir>
 """
 
 from __future__ import annotations
@@ -133,13 +133,13 @@ def launcher_archive(source: pathlib.Path, output: pathlib.Path, revision: str) 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--ref", required=True, help="release tag, for example v0.4.0")
+    ap.add_argument("--ref", required=True, help="release tag, for example v0.4.1")
     ap.add_argument("--launcher-only", action="store_true", help="build a local launcher archive from any commit")
     ap.add_argument("--out", type=pathlib.Path, required=True)
     args = ap.parse_args()
     m = re.fullmatch(r"v(\d+(?:\.\d+)+)", args.ref)
     if not m and not args.launcher_only:
-        fail("--ref must be a release tag like v0.4.0")
+        fail("--ref must be a release tag like v0.4.1")
 
     def git(*a: str) -> bytes:
         return subprocess.run(["git", "-C", str(ROOT), *a], check=True, capture_output=True).stdout

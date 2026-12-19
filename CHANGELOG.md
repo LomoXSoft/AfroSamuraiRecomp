@@ -2,6 +2,17 @@
 
 Newest first. Versions are in `app/VERSION`.
 
+## 0.4.1 – Experimental Linux Easy Setup for RecompLauncher
+- Added a Linux x64 launcher archive for Linux PCs and Steam Deck. Easy Setup
+  checks your USA or European disc, builds on Linux and starts the game
+  through Proton. The standalone Linux installer remains available.
+- Updates can reuse the extracted disc and build files. A failed build leaves
+  the installed game in place. RecompLauncher manages settings and local saves.
+- The Windows ZIP now points Proton users to the Linux package. The repository
+  also includes the Windows Easy Setup manifest for launcher discovery.
+- Tested the launcher flow on Ubuntu under WSL2 with GE-Proton. Physical
+  Steam Deck testing is still pending.
+
 ## 0.4.0 – Experimental 120 FPS and performance improvements
 - Added **120 (experimental)** to Graphics in the game launcher, F1 menu
   and RecompLauncher. Existing 30 and 60 FPS settings carry over.
