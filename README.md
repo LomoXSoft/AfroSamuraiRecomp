@@ -670,9 +670,29 @@ folders `Documents\afrorecomp\B13EBABEBABEBABE` and
 launcher's settings start from the defaults once; set them again on the
 game's page.
 
-On Linux and the Steam Deck the launcher would run the build through Proton.
-That is not supported yet (not tried): the step stops and points to
-[`install.sh`](#linux-and-steamos-proton), which installs the game for Proton.
+#### Linux and Steam Deck Easy Setup (experimental)
+
+The published v0.4.0 Windows ZIP still stops under Proton. For that release use
+the [standalone Linux installer](#linux-and-steamos-proton). The experimental
+Linux launcher archive runs setup on Linux and uses Proton for the built game.
+It needs the same build tools and disk space as the standalone installer.
+
+1. In Desktop Mode install Proton through Steam or GE-Proton through
+   RecompLauncher. The Linux launch script also supports `umu-run`.
+2. For local testing, unpack `AfroSamuraiRecomp-v<version>-Linux-x64.tar.gz`
+   into its own empty folder on a Linux filesystem. In RecompLauncher add
+   that folder as a local build. The folder should contain `prepare.sh`,
+   `play.sh` and `recomplauncher.json`.
+3. In Easy Setup select your European or USA Xbox 360 ISO or the extracted
+   disc folder containing `default.xex`, `common` and `xbox2`. Selecting the
+   RecompLauncher installation folder here will fail the disc check.
+4. Review the Microsoft license and tick the box if you accept. Start setup,
+   then press Play. Keep build files for incremental updates. Deleting them
+   keeps the extracted disc and saves. A later update downloads the tools again.
+
+Setup writes its build log to `.afro-build/install.log`. Play uses a private
+Proton prefix in `.proton`. Saves and settings use the launcher's data folder.
+See [Linux packaging and tests](tools/linux/README.md) for developer instructions.
 
 An installation made with the setup works too: in RecompLauncher, Settings → Developers →
 Developer tools, then **Add a build** and pick the installation folder (the one

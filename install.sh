@@ -57,7 +57,7 @@ TOOL_KEY="llvm-mingw-20250709 cmake-4.4.5 ninja-1.13.2 xwin-$XWIN_CRT-$XWIN_SDK 
 # ------------------------------------------------------------ options -----
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ROOT=''; ISO=''; GAMEDATA_DIR=''; UPDATE=0; ACCEPT_LICENSE=0; LANGUAGE=''
-JOBS=''; CLEANUP=''; YES=0
+JOBS=''; CLEANUP=''; YES=0; PREPARE=0
 die() { echo "ERROR: $*" >&2; exit 1; }
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -71,6 +71,7 @@ while [ $# -gt 0 ]; do
     --cleanup) CLEANUP=yes ;;
     --keep-build-files) CLEANUP=no ;;
     --yes|--non-interactive) YES=1 ;;
+    --prepare) PREPARE=1; YES=1; CLEANUP=no ;;
     -h|--help) sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "unknown option: $1 (see ./install.sh --help)" ;;
   esac
@@ -112,6 +113,12 @@ STAMPS=$ROOT/.install
 SDKSRC=$ROOT/rexglue-sdk
 GAME=$ROOT/game
 GAMEDATA=$ROOT/gamedata
+if [ "$PREPARE" = 1 ]; then
+  # Easy Setup owns the validated copy and publishes the staged game itself.
+  [ "$ACCEPT_LICENSE" = 1 ] || die "Accept the Microsoft license in Easy Setup."
+  [ -f "$GAMEDATA_DIR/default.xex" ] || die "Easy Setup needs an extracted disc."
+  GAMEDATA=$GAMEDATA_DIR
+fi
 mkdir -p "$ROOT" "$STAMPS" "$DL" "$TOOLS"
 LOG=$ROOT/install.log
 exec > >(tee -a "$LOG") 2>&1
@@ -119,7 +126,19 @@ STEP=start
 trap 'echo; echo "FAILED at: $STEP"; echo "Full log: $LOG"; echo "Fix the problem and run the same command again: finished steps are skipped."' ERR
 
 say() { echo "$*"; }
-step() { STEP=$1; echo; echo "==> $1"; }
+step() {
+  STEP=$1; echo; echo "==> $1"
+  if [ "$PREPARE" = 1 ]; then
+    case "$STEP" in
+      'toolchain') echo 'progress 0.15 Downloading build tools' ;;
+      'Microsoft C++'*) echo 'progress 0.25 Preparing Windows SDK' ;;
+      'game source') echo 'progress 0.32 Preparing source files' ;;
+      'build the game'*) echo 'progress 0.40 Compiling the game' ;;
+      'build the patched'*) echo 'progress 0.75 Building graphics and runtime libraries' ;;
+      'verify the build') echo 'progress 0.96 Checking the build' ;;
+    esac
+  fi
+}
 done_() { [ -e "$STAMPS/$1.done" ]; }
 mark() { : > "$STAMPS/$1.done"; }
 T0=$(date +%s)
@@ -149,7 +168,7 @@ if [ "$UPDATE" = 1 ]; then
 fi
 free_gb=$(df -Pk "$ROOT" | awk 'NR==2 {printf "%d", $4/1048576}')
 say "free space in $ROOT: ${free_gb} GB"
-if ! done_ build && [ "$free_gb" -lt "$NEED_GB" ]; then die "about $NEED_GB GB of free space is needed (found $free_gb GB)"; fi
+if [ "$PREPARE" = 0 ] && ! done_ build && [ "$free_gb" -lt "$NEED_GB" ]; then die "about $NEED_GB GB of free space is needed (found $free_gb GB)"; fi
 say "parallel jobs: $JOBS, memory: $(awk '/MemTotal/ {printf "%d GB", $2/1048576}' /proc/meminfo)"
 
 # ------------------------------------------------------------ questions ---
@@ -470,6 +489,8 @@ if [ -d "$REPO/tools/artwork/glyphs" ]; then
   done
   say "    button icons copied to game/glyphs"
 fi
+# Leave the archive's Linux manifest and launcher-managed settings intact.
+if [ "$PREPARE" = 1 ]; then exit 0; fi
 cp -f "$REPO/tools/recomplauncher.json" "$GAME/recomplauncher.json"
 cp -f "$REPO/tools/recomplauncher.json" "$ROOT/recomplauncher.json"
 # Settings: the launcher window has no controller support, so under Proton it is
