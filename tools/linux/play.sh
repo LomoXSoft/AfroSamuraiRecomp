@@ -12,6 +12,23 @@ fi
 data=${RECOMPLAUNCHER_DATA:-"$root/recompdata"}
 mkdir -p "$data" "$root/.proton"
 data=$(cd -- "$data" && pwd -P)
+
+# In Desktop Mode Steam can send both B and Escape for a single kick.
+# Seed the same setting as Game Settings > Controls > Controller once.
+# Explicit choices (including Auto) and other Linux PCs keep their settings.
+dmi=/sys/class/dmi/id
+cfg="$data/afro_language.cfg"
+if [[ -r "$dmi/sys_vendor" && -r "$dmi/product_name" ]] &&
+   [[ $(<"$dmi/sys_vendor") == Valve ]] &&
+   [[ $(<"$dmi/product_name") =~ ^(Jupiter|Galileo)$ ]] &&
+   [[ ! -L "$cfg" && ( ! -e "$cfg" || ( -f "$cfg" && -r "$cfg" && -w "$cfg" ) ) ]]; then
+  if [[ ! -s "$cfg" ]]; then
+    printf 'control=1\r\n' >> "$cfg"
+  elif ! grep -Eq '^[[:space:]]*control[[:space:]]*=' "$cfg"; then
+    printf '\r\ncontrol=1\r\n' >> "$cfg"
+  fi
+fi
+
 export RECOMPLAUNCHER_DATA="Z:${data//\//\\}"
 export RECOMPLAUNCHER=1
 cd "$bin"

@@ -10,8 +10,11 @@ Newest first. Versions are in `app/VERSION`.
   the installed game in place. RecompLauncher manages settings and local saves.
 - The Windows ZIP now points Proton users to the Linux package. The repository
   also includes the Windows Easy Setup manifest for launcher discovery.
-- Tested the launcher flow on Ubuntu under WSL2 with GE-Proton. Physical
-  Steam Deck testing is still pending.
+- On Steam Deck, Linux Easy Setup defaults to Controller mode to prevent
+  duplicate B actions and flickering keyboard prompts in Desktop Mode.
+  Existing control choices are preserved.
+- Tested the launcher flow on Ubuntu under WSL2 with GE-Proton and on
+  Steam Deck in Desktop Mode with Proton 11.
 
 ## 0.4.0 – Experimental 120 FPS and performance improvements
 - Added **120 (experimental)** to Graphics in the game launcher, F1 menu

@@ -11,8 +11,10 @@ the Git history and the release notes in `docs/releases/`.
 - The game can close on startup if Proton cannot open an audio output.
   This happened on a minimal Ubuntu installation. Check that the system
   has a working audio device and the PulseAudio and ALSA client libraries.
-- The launcher flow was tested on Ubuntu under WSL2 with software rendering.
-  Steam Deck performance, controller navigation and audio still need testing.
+- In Steam Deck Desktop Mode, **Auto** can register a single B press as both
+  a kick and the skills menu command. Prompts can switch between Steam and
+  keyboard icons. Choose **Controller** and restart the game. Linux Easy
+  Setup uses this setting on Deck unless you already chose a control mode.
 
 ## Game
 - 120 FPS is experimental. If timing or progression breaks, retry the checkpoint
@@ -91,8 +93,8 @@ the Git history and the release notes in `docs/releases/`.
 - The game's prompts for A, B, X, Y, LB, LT, RT and the D-pad follow your device.
   RB, Start, Back and the stick clicks have not been found yet and keep the Xbox
   icon.
-- Checked in game with Xbox, DualSense, Switch and generic controllers. Steam
-  icons were not checked in game. Steam Deck is not tested.
+- Checked in game with Xbox, DualSense, Switch, generic controllers and the
+  built-in Steam Deck controls.
 - Keyboard icons show the first key of each binding.
 - Camera invert: on the USA disc the game's own Camera menu has the Y axis only.
   X invert works there from the launcher or the F1 menu, but the USA save does

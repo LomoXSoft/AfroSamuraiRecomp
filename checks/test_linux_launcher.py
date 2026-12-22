@@ -143,8 +143,39 @@ touch "$2/game/rexgpu-xenos.dll" "$2/game/rexruntime.dll"
     env = dict(PATH="/usr/bin:/bin", HOME=str(root.parent), STEAM_COMPAT_CLIENT_INSTALL_PATH=str(steam),
                RECOMPLAUNCHER_DATA=str(data))
     args = manifest["start"]["args"]
+    # Only redirect sysfs in this disposable copy. Run the same launcher for
+    # a desktop, both Deck models and a non-Valve device with the same name.
+    dmi = root.parent / "test dmi"
+    dmi.mkdir()
+    play = root / "play.sh"
+    script = play.read_text()
+    assert "/sys/class/dmi/id" in script
+    play.write_text(script.replace("/sys/class/dmi/id", '"$HOME/test dmi"'))
+    cfg = data / "afro_language.cfg"
     output = call(*args, program="play.sh", env=env)
     assert output.splitlines() == [str(exe.parent), "Z:" + str(data).replace("/", "\\"), "run", str(exe), *args], output
+
+    assert not cfg.exists()
+    (dmi / "sys_vendor").write_text("Valve\n")
+    (dmi / "product_name").write_text("Other\n")
+    call(*args, program="play.sh", env=env)
+    assert not cfg.exists()
+    (dmi / "product_name").write_text("Jupiter\n")
+    call(*args, program="play.sh", env=env)
+    assert cfg.read_text() == "control=1\n"
+    (dmi / "product_name").write_text("Galileo\n")
+    cfg.write_bytes(b"ask=0\r\nfps=60")
+    call(*args, program="play.sh", env=env)
+    assert cfg.read_text().splitlines() == ["ask=0", "fps=60", "control=1"]
+    for value in (b"0", b"1", b"2"):
+        original = b"ask=0\r\ncontrol = " + value + b"\r\n"
+        cfg.write_bytes(original)
+        call(*args, program="play.sh", env=env)
+        assert cfg.read_bytes() == original
+    (dmi / "sys_vendor").write_text("Other\n")
+    cfg.unlink()
+    call(*args, program="play.sh", env=env)
+    assert not cfg.exists()
 
 
 if __name__ == "__main__":

@@ -93,13 +93,13 @@ at 60. **[120 FPS](#120-fps-experimental)** is experimental. See [Status and lim
   of the scene at the sides instead of black bars; menus and the HUD stay 16:9
   in the middle. 16:9 stays the default. See [Launcher and options](#launcher-and-options).
 - **Native multi-controller support** through SDL. Tested: Xbox, PlayStation
-  (DualShock 4/DualSense, USB and Bluetooth), a Switch controller and a generic
-  controller. Steam Deck and other controllers are not tested.
+  (DualShock 4/DualSense, USB and Bluetooth), a Switch controller, a generic
+  controller and the built-in Steam Deck controls.
 - **Button prompts that follow your controller** (0.1.2): PlayStation, Switch and
   keyboard icons replace the Xbox ones for A, B, X, Y, LB, LT, RT and the D-pad,
   and change mid-game when you switch device. Xbox controllers keep the original
-  icons. RB, Start, Back and the stick clicks still show the Xbox icon. A Steam
-  icon set exists but has not been checked in game.
+  icons. RB, Start, Back and the stick clicks still show the Xbox icon. Steam Deck
+  prompts were checked in Desktop Mode.
 - **Keyboard and mouse** (0.1.2): mouse camera, left/right click attacks, Q block,
   E kick, R focus, Esc menu, arrows for the D-pad. Mouse sensitivity, dead zone and
   smoothing are sliders in the launcher.
@@ -473,13 +473,12 @@ Hold **Shift** while starting to show the launcher again.
 
 #### Controls
 Controllers go through SDL. Tested: Xbox, DualShock 4/DualSense (USB and Bluetooth),
-a Switch controller and a generic controller. Other controllers SDL recognises
-(Steam Deck, etc.) may work but are not tested. The button prompts follow the device
+a Switch controller, a generic controller and Steam Deck. The button prompts follow the device
 you use last: Xbox icons for Xbox pads, and PlayStation, Switch, Steam or keyboard
 icons for the others (`--afro_button_glyphs=auto|xbox|playstation|nintendo|steam|keyboard`
 forces one). Only A, B, X, Y, LB, LT, RT and the D-pad prompt are replaced; RB,
 Start, Back and the stick-click prompts keep the Xbox icon until their textures are
-identified. Steam icons have not been checked in game.
+identified.
 
 The launcher's **Control** row picks **Auto** (default: keyboard and mouse are on,
 and a controller takes over when it connects or is used), **Controller**, or
@@ -678,7 +677,9 @@ game's page.
 Use `AfroSamuraiRecomp-v0.4.1-Linux-x64.tar.gz` for RecompLauncher.
 Setup runs on Linux and starts the finished game through Proton. Allow 20 GiB
 of free space on a Linux filesystem. The USA disc was tested on Ubuntu under
-WSL2 with GE-Proton. A physical Steam Deck has yet to be tested.
+WSL2 with GE-Proton and on a Steam Deck in Desktop Mode with Proton 11.
+On the Deck, setup from an extracted disc took about 18 minutes including
+tool downloads.
 
 1. In Desktop Mode install Proton through Steam or GE-Proton through
    RecompLauncher. The Linux launch script also supports `umu-run`.
@@ -694,6 +695,11 @@ WSL2 with GE-Proton. A physical Steam Deck has yet to be tested.
 4. Review the Microsoft license and tick the box if you accept. Start setup,
    then press Play. Keep build files for incremental updates. Deleting them
    keeps the extracted disc and saves. A later update downloads the tools again.
+
+On Steam Deck, the Linux launcher defaults to **Controller** on first play.
+If B kicks and opens the skills menu or the prompts keep changing, choose
+**Game Settings → Controls → Controller** and restart the game. Choose
+**Keyboard** when you want to play with a keyboard and mouse.
 
 Setup writes its build log to `.afro-build/install.log`. Play uses a private
 Proton prefix in `.proton`. Saves and settings use the launcher's data folder.
