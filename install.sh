@@ -491,8 +491,14 @@ if [ -d "$REPO/tools/artwork/glyphs" ]; then
 fi
 # Leave the archive's Linux manifest and launcher-managed settings intact.
 if [ "$PREPARE" = 1 ]; then exit 0; fi
-cp -f "$REPO/tools/recomplauncher.json" "$GAME/recomplauncher.json"
-cp -f "$REPO/tools/recomplauncher.json" "$ROOT/recomplauncher.json"
+# Only native Windows builds include the optional Vulkan backend.
+python3 - "$REPO/tools/recomplauncher.json" "$GAME/recomplauncher.json" "$ROOT/recomplauncher.json" <<'PY'
+import json, pathlib, sys
+manifest = json.loads(pathlib.Path(sys.argv[1]).read_bytes())
+manifest["settings"] = [s for s in manifest["settings"] if s["id"] != "gpu"]
+for dest in sys.argv[2:]:
+    pathlib.Path(dest).write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+PY
 # Settings: the launcher window has no controller support, so under Proton it is
 # skipped (ask=0 and this version). Settings are in the game: F1, or hold both
 # stick clicks. A new install writes the chosen language; an update changes only

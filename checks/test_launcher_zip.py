@@ -96,6 +96,10 @@ def check_manifest():
         fail("start.program must run the built game/afrorecomp.exe")
     check_data_places(m)
     settings = {s["id"]: s for s in m["settings"]}
+    gpu = settings["gpu"]
+    if gpu["defaults"] != {"gpu": "d3d12"} or [c["set"] for c in gpu["choices"]] != [
+            {"gpu": "d3d12"}, {"gpu": "vulkan"}]:
+        fail("Windows must default to Direct3D 12 and offer Vulkan as an opt-in")
     sync = settings["vsync"]
     if [c["set"]["vsync"] for c in sync["choices"]] != ["0", "1", "2"]:
         fail("VSync must preserve On and Off and offer Host VSync as mode 2")

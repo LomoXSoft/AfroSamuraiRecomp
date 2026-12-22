@@ -88,7 +88,7 @@
         }
       ],
       "new": {
-        "version": "0.4.1",
+        "version": "0.4.2",
         "ask": "0"
       }
     }
@@ -157,6 +157,29 @@
           "set": {
             "window": "0",
             "exclusive": "1"
+          }
+        }
+      ],
+      "group": "Graphics"
+    },
+    {
+      "id": "gpu",
+      "label": "Graphics API",
+      "help": "Windows uses Direct3D 12 by default. Try Vulkan if you have graphics problems. If Vulkan cannot start, the game tries Direct3D 12.",
+      "defaults": {
+        "gpu": "d3d12"
+      },
+      "choices": [
+        {
+          "label": "Direct3D 12",
+          "set": {
+            "gpu": "d3d12"
+          }
+        },
+        {
+          "label": "Vulkan (experimental)",
+          "set": {
+            "gpu": "vulkan"
           }
         }
       ],

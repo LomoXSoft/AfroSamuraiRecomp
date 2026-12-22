@@ -38,6 +38,12 @@ else()
 endif()
 
 rexglue_setup_target(afrorecomp GPU_PLUGINS xenos)
+# Proton builds use the existing D3D12 plugin. Keep this definition off the
+# generated guest sources so changing the host renderer never rebuilds them.
+if(WIN32 AND NOT CMAKE_CROSSCOMPILING)
+    set_property(SOURCE src/main.cpp src/language_picker.cpp APPEND PROPERTY
+                 COMPILE_DEFINITIONS AFRO_WINDOWS_VULKAN=1)
+endif()
 target_compile_definitions(afrorecomp PRIVATE AFRO_VERSION="${AFRO_VERSION}")
 # region/afro_region.h: written by tools/region_config.py (tools/build_win.bat).
 if(NOT EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/region/afro_region.h)

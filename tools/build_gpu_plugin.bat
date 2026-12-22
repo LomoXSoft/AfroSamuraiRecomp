@@ -24,7 +24,7 @@ del "%GIT_INDEX_FILE%" >nul 2>&1
 set "GIT_INDEX_FILE="
 if defined AFRO_STAMP_ONLY echo all patches already applied (stack check)
 for /f "delims=" %%F in ('dir /b /on "%~dp0..\patches\rexglue\*.patch"') do call :apply "%~dp0..\patches\rexglue\%%F" || exit /b 1
-cmake --preset win-amd64 -DREXGLUE_BUILD_TESTS=OFF -DREXGLUE_ENABLE_TRACY=OFF || exit /b 1
+cmake --preset win-amd64 -DREXGLUE_BUILD_TESTS=OFF -DREXGLUE_ENABLE_TRACY=OFF -DREXGLUE_USE_D3D12=ON -DREXGLUE_USE_VULKAN=ON || exit /b 1
 rem libmspack ships git symlinks that Windows checks out as text files: replace them by copies.
 powershell -NoProfile -Command "gci -Recurse -File thirdparty\libmspack | ? Length -lt 200 | %% { $t=[IO.File]::ReadAllText($_.FullName).Trim(); if($t.Contains([char]47) -and -not $t.Contains([char]32)){ $s=Join-Path $_.DirectoryName $t; if(Test-Path $s -PathType Leaf){ Copy-Item $s $_.FullName -Force } } }"
 cmake --build out\build\win-amd64 --config Release --target rexgpu-xenos rexruntime -j %NUMBER_OF_PROCESSORS% || exit /b 1

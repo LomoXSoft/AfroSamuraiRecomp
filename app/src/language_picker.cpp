@@ -44,6 +44,9 @@
 #pragma comment(lib, "comctl32.lib")
 #endif
 
+#ifdef AFRO_WINDOWS_VULKAN
+REXCVAR_DEFINE_STRING(gpu, "d3d12", "Afro", "Graphics API: d3d12 or vulkan (experimental)");
+#endif
 REXCVAR_DEFINE_BOOL(choose_language, false, "Afro",
                     "Show the language picker at startup");
 REXCVAR_DEFINE_BOOL(advanced, false, "Afro",
@@ -131,7 +134,9 @@ std::string MouseCvarValue(int r, int v) {
   return buf;
 }
 
-struct Options { int fps = 0; /* 0=Original(30), 60, 120 */ int sepia = 0; /* 0 on, 1 off */ int vsync = 0; /* 0 guest, 1 off, 2 host */ int invuln = 0; /* Difficulty: 0 Normal, 1 Game Journalist (invulnerable); saved */ int tick = 0; /* legacy only: migrate 60+non-orig tick → Experimental */ int lore = 0; /* Loading screens: 0 full lore (default), 1 fast */ bool window = false; bool exclusive = false; /* Display: borderless (default), window, exclusive fullscreen */ int scale = 1; int adv[kAdvN] = {}; int control = 0; /* 0 auto (keyboard, a pad takes over when used), 1 controller only, 2 keyboard icons */ int mouse[3] = {kMouse[0].def, kMouse[1].def, kMouse[2].def}; std::string keys[24]; /* key bindings, empty = default (see kKeyActions) */ std::string padmap[3]; /* controller remap per pad family (kPadFamilies), empty = as the pad is */ int invert[2] = {-1, -1}; /* camera X, Y: -1 as the game's save (not written), 0 default, 1 invert */ int upscale_mode = 0; /* 0 bilinear (default), 1 AMD FSR 1, 2 AMD CAS (upscale.h) */ int fsr_sharp = upscale::kSharpDefault; /* FSR sharpness, % */ int cas_sharp = upscale::kCasDefault; /* CAS sharpness, % */ int fxaa = 0; /* 0 off (default), 1 FXAA, 2 FXAA extreme */ int aspect = 0; /* 0 16:9 (default), 1 21:9, 2 32:9, 3 auto (aspect.h) */ };
+struct Options {
+  bool vulkan = false;
+  int fps = 0; /* 0=Original(30), 60, 120 */ int sepia = 0; /* 0 on, 1 off */ int vsync = 0; /* 0 guest, 1 off, 2 host */ int invuln = 0; /* Difficulty: 0 Normal, 1 Game Journalist (invulnerable); saved */ int tick = 0; /* legacy only: migrate 60+non-orig tick → Experimental */ int lore = 0; /* Loading screens: 0 full lore (default), 1 fast */ bool window = false; bool exclusive = false; /* Display: borderless (default), window, exclusive fullscreen */ int scale = 1; int adv[kAdvN] = {}; int control = 0; /* 0 auto (keyboard, a pad takes over when used), 1 controller only, 2 keyboard icons */ int mouse[3] = {kMouse[0].def, kMouse[1].def, kMouse[2].def}; std::string keys[24]; /* key bindings, empty = default (see kKeyActions) */ std::string padmap[3]; /* controller remap per pad family (kPadFamilies), empty = as the pad is */ int invert[2] = {-1, -1}; /* camera X, Y: -1 as the game's save (not written), 0 default, 1 invert */ int upscale_mode = 0; /* 0 bilinear (default), 1 AMD FSR 1, 2 AMD CAS (upscale.h) */ int fsr_sharp = upscale::kSharpDefault; /* FSR sharpness, % */ int cas_sharp = upscale::kCasDefault; /* CAS sharpness, % */ int fxaa = 0; /* 0 off (default), 1 FXAA, 2 FXAA extreme */ int aspect = 0; /* 0 16:9 (default), 1 21:9, 2 32:9, 3 auto (aspect.h) */ };
 
 struct KeyAction { const char* cvar; const char* def; };
 constexpr int kKeyN = 24;
@@ -423,6 +428,14 @@ const AspectText kAspectText[] = {
      L"Automatico (forma dello schermo)"},
 };
 constexpr int kIdAspectLbl = 193, kIdAspect = 194;
+#ifdef AFRO_WINDOWS_VULKAN
+constexpr int kIdGpuLbl = 195, kIdGpu = 196;
+void UpdateRenderPath(HWND h) {
+  const bool d3d = SendDlgItemMessageW(h, kIdGpu, CB_GETCURSEL, 0, 0) != 1;
+  EnableWindow(GetDlgItem(h, kIdXGfxLbl), d3d);
+  EnableWindow(GetDlgItem(h, kIdXGfx), d3d);
+}
+#endif
 
 const wchar_t* const kExclText[] = {L"Exclusive fullscreen", L"Pantalla completa exclusiva",
                                     L"Plein écran exclusif", L"Schermo intero esclusivo"};
@@ -1022,6 +1035,12 @@ void ApplySettingsTexts(HWND h, const SettingsState& st) {
     SetDlgItemTextW(h, kIdFxLbl + i, fx_lbl[i]);
     FillCombo(h, kIdFx + i, {t.fx_on, t.fx_off});
   }
+#ifdef AFRO_WINDOWS_VULKAN
+  static const wchar_t* const gpu_labels[] = {
+      L"Graphics API", L"API gr\u00e1fica", L"API graphique", L"API grafica"};
+  SetDlgItemTextW(h, kIdGpuLbl, gpu_labels[st.sel]);
+  FillCombo(h, kIdGpu, {L"Direct3D 12", L"Vulkan"});
+#endif
   SetDlgItemTextW(h, kIdXGfxLbl, t.gfx);
   SetDlgItemTextW(h, kIdAdvBtn, t.adv);
   SetDlgItemTextW(h, kIdCheck, t.remember);
@@ -1040,6 +1059,9 @@ void SetCur(HWND h, int id, int v) { SendDlgItemMessageW(h, id, CB_SETCURSEL, v,
 
 // Experimental tab <-> options (also around the --advanced list, which edits the same values).
 void ExpToOptions(HWND h, Options& o) {
+#ifdef AFRO_WINDOWS_VULKAN
+  o.vulkan = Cur(h, kIdGpu) == 1;
+#endif
   o.sepia = Cur(h, kIdFx) == 1 ? 1 : 0;
   for (int i = 1; i < 5; ++i) {
     const int a = AdvIndex(kFxAdvKey[i]);
@@ -1049,6 +1071,10 @@ void ExpToOptions(HWND h, Options& o) {
   o.adv[0] = Cur(h, kIdXGfx) == 1 ? 2 : 0;
 }
 void OptionsToExp(HWND h, const Options& o) {
+#ifdef AFRO_WINDOWS_VULKAN
+  SetCur(h, kIdGpu, o.vulkan ? 1 : 0);
+  UpdateRenderPath(h);
+#endif
   SetCur(h, kIdFx, o.sepia ? 1 : 0);
   for (int i = 1; i < 5; ++i) {
     const int a = AdvIndex(kFxAdvKey[i]);
@@ -1091,6 +1117,10 @@ LRESULT CALLBACK SettingsProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     const int id = LOWORD(w);
     if (id >= kIdTabBase && id < kIdTabBase + 4) {
       ShowTab(h, st, id - kIdTabBase);
+#ifdef AFRO_WINDOWS_VULKAN
+    } else if (id == kIdGpu && HIWORD(w) == CBN_SELCHANGE) {
+      UpdateRenderPath(h);
+#endif
     } else if (id == kIdFps && HIWORD(w) == CBN_SELCHANGE) {
       SetCur(h, kIdXVsync, afro::VsyncForFrameRate(Cur(h, kIdXVsync), Cur(h, kIdFps) > 0));
     } else if (id == kIdKeysBtn) {
@@ -1242,8 +1272,11 @@ bool ShowSettings(HWND owner, int& sel, bool& remember, Options& opt) {
   // Experimental.
   mk(3, L"STATIC", SS_SUNKEN, lx, 64, 432, 40, kIdXWarn);
   for (int i = 0; i < 5; ++i) row(3, 114 + i * 38, kIdFxLbl + i, kIdFx + i);
-  row(3, 304, kIdXGfxLbl, kIdXGfx);
-  if (adv) mk(3, L"BUTTON", WS_TABSTOP, lx, 344, 432, 28, kIdAdvBtn);
+#ifdef AFRO_WINDOWS_VULKAN
+  row(3, 304, kIdGpuLbl, kIdGpu);
+#endif
+  row(3, 342, kIdXGfxLbl, kIdXGfx);
+  if (adv) mk(3, L"BUTTON", WS_TABSTOP, lx, 382, 432, 28, kIdAdvBtn);
   // Always shown.
   mk(-1, L"STATIC", SS_ETCHEDHORZ, 12, yLine2, 456, 2, 0);
   mk(-1, L"BUTTON", WS_TABSTOP | BS_AUTOCHECKBOX, lx, yCheck, 432, 22, kIdCheck);
@@ -1657,6 +1690,7 @@ unsigned ApplyStartupLanguage() {
       if (line.rfind("language=", 0) == 0) lang = std::strtoul(line.c_str() + 9, nullptr, 10);
       if (line.rfind("ask=", 0) == 0) ask = line[4] != '0';
       if (line.rfind("version=", 0) == 0) { seen_version = line.substr(8); while (!seen_version.empty() && (seen_version.back() == '\r' || seen_version.back() == ' ')) seen_version.pop_back(); }
+      if (line.rfind("gpu=", 0) == 0) opt.vulkan = line == "gpu=vulkan";
       if (line.rfind("fps=", 0) == 0) opt.fps = std::atoi(line.c_str() + 4);
       if (line.rfind("sepia=", 0) == 0) opt.sepia = line[6] == '1' ? 1 : 0;
       if (line.rfind("vsync=", 0) == 0) {
@@ -1773,6 +1807,7 @@ unsigned ApplyStartupLanguage() {
     }
     std::ofstream out(path, std::ios::trunc);
     out << "language=" << lang << "\nask=" << (remember ? 0 : 1) << "\nfps=" << opt.fps
+        << "\ngpu=" << (opt.vulkan ? "vulkan" : "d3d12")
         << "\nsepia=" << opt.sepia << "\nvsync=" << opt.vsync << "\ntick=0"
         << "\nwindow=" << (opt.window ? 1 : 0) << "\nexclusive=" << (opt.exclusive ? 1 : 0)
         << "\nlore=" << opt.lore << "\ncontrol=" << opt.control
@@ -1796,6 +1831,9 @@ unsigned ApplyStartupLanguage() {
 #endif
   if (!lang) lang = 1;
   // Command-line / toml values win over the launcher.
+#ifdef AFRO_WINDOWS_VULKAN
+  if (opt.vulkan && !Explicit("gpu")) SetCvar("gpu", "vulkan");
+#endif
   // 30 (0): present interval 2 (default), no host cap.
   // 60/120: present interval 1 and the selected host cap.
   if (opt.fps) {

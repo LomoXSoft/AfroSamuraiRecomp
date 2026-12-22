@@ -86,6 +86,8 @@ def linux_manifest(windows: bytes) -> bytes:
     # Share the disc checks, settings, saves and license with the Windows ZIP.
     manifest = json.loads(windows)
     manifest["start"]["program"] = ["play.sh"]
+    # The cross-build uses Proton's D3D12 translation, not native Windows Vulkan.
+    manifest["settings"] = [s for s in manifest["settings"] if s["id"] != "gpu"]
     prep = manifest["prepare"]
     prep["program"] = ["prepare.sh"]
     prep["args"] = ["--game={input:game}"]

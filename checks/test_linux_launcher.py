@@ -49,7 +49,8 @@ def test_archive(path, root):
     version = (root / "src/app/VERSION").read_text().strip()
     assert manifest["config"][0]["new"]["version"] == version
     original = json.loads((ROOT / "recomplauncher.json").read_bytes())
-    for key in ("config", "settings", "saves", "actions"):
+    assert manifest["settings"] == [s for s in original["settings"] if s["id"] != "gpu"]
+    for key in ("config", "saves", "actions"):
         assert manifest[key] == original[key]
     assert manifest["inputs"][0]["check"]["ids"] == ["4E4D07D8"]
     assert manifest["start"]["program"] == ["play.sh"]

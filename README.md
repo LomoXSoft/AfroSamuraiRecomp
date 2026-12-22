@@ -140,7 +140,14 @@ played at 60 on one PC, also at 2x resolution. That is not an independent playth
 of the whole game.
 - Boots, plays videos, menus and gameplay; EN/ES/FR/IT language selection (the USA
   disc has EN/FR text only).
-- Default GPU path is **RTV (default)** (host render targets): correct image at a stable
+- **Windows development builds (0.4.2)** add an experimental Vulkan renderer.
+  In RecompLauncher, choose **Graphics → Graphics API**. In the standalone
+  launcher, hold Shift at startup and choose **Settings → Experimental →
+  Graphics API**. Restart the game to change renderers. Direct3D 12 remains
+  the default and is used if Vulkan cannot initialize the display. To force a
+  renderer for one launch, pass `--gpu=d3d12` or `--gpu=vulkan`. Check
+  `afro.log` for the selected API. Linux and Steam Deck continue to use Proton.
+- The default Direct3D 12 render path is **RTV** (host render targets), with a stable
   30 FPS with **30 (default)** (launcher default). The black frames of earlier versions
   are fixed by the `afro-edram-no-wrap` GPU plugin patch.
 - **ROV** is still available as an optional fallback (correct image but slow,
@@ -255,7 +262,7 @@ accepts only with the SHA-256 it was built with. It does not clone public `main`
 When it asks its questions interactively, `install.bat` with no `-Ref` builds the
 `main` branch. With `-NonInteractive` it refuses to build `main`, both with no
 `-Ref` and with `-Ref main`: pass an explicit `-Ref` that is not `main`, or
-`-LocalTree` with a 0.4.1 source tree. To build the tagged 0.4.1 source from the
+`-LocalTree` with a source tree matching the installer version. To build the tagged 0.4.1 source from the
 console installer, pass `-Ref v0.4.1`.
 
 1. Make an ISO of your own Afro Samurai disc (Europe or USA), or use an extracted folder
@@ -618,7 +625,10 @@ language (English, Español, Français, Italiano) and three buttons: **Play**,
   shows here. Until you change it here, it follows your save. The USA disc's
   own menu has the Y axis only; X invert works there from these settings.
 - **Experimental** (not fully tested): sepia filter, blood effect, depth of field,
-  bloom, focus effect, and the render path (**RTV (default)** or **ROV**).
+  bloom, focus effect, and the Direct3D 12 render path (**RTV** or **ROV**).
+  Windows builds from 0.4.2 also offer a **Graphics API** selector here.
+  Switching to Vulkan disables the Direct3D render path control and preserves
+  your selection for the next time you use Direct3D.
 
 At the bottom, **Skip this window at launch** starts the game straight away next
 time (hold Shift to show the launcher again). Settings are saved in
@@ -774,7 +784,10 @@ unless a maintainer specifically asks.
   After building the Europe game, run
   `cmake --build <build-dir> --target test_mesh_bounds` and launch
   `test_mesh_bounds` from that directory. It uses the generated headers
-  and SDK runtime with synthetic meshes.
+  and SDK runtime with synthetic meshes. To test both Windows renderers on a
+  PC with Vulkan support, run
+  `python checks/test_windows_renderer.py <path-to-afrorecomp.exe> <gamedata-folder>`.
+  It launches windowed sessions with temporary saves and checks driver fallback.
 - `patches/rexglue/` – ReXGlue GPU plugin and runtime patches (BSD-3, see its README).
 
 ### Plans

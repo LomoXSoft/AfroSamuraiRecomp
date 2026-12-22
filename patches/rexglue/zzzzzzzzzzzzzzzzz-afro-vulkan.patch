@@ -1,0 +1,455 @@
+diff --git a/include/rex/graphics/pipeline/shader/spirv_translator.h b/include/rex/graphics/pipeline/shader/spirv_translator.h
+index dce3dbf..e303a4d 100644
+--- a/include/rex/graphics/pipeline/shader/spirv_translator.h
++++ b/include/rex/graphics/pipeline/shader/spirv_translator.h
+@@ -307,6 +307,10 @@ class SpirvShaderTranslator : public ShaderTranslator {
+     uint32_t vertex_index_max;
+     float tessellation_factor_range_min;
+     float tessellation_factor_range_max;
++
++    // Append after the fixed offsets used by precompiled helper shaders.
++    alignas(16) float texture_integer_scale[32][4];
++    float afro_quad_depth_ndc_add;
+   };
+
+   enum ConstantBuffer : uint32_t {
+@@ -879,6 +883,7 @@ class SpirvShaderTranslator : public ShaderTranslator {
+     kSystemConstantEdramRTKeepMask,
+     kSystemConstantEdramRTClamp,
+     kSystemConstantEdramBlendConstant,
++    kSystemConstantTextureIntegerScale,
+   };
+   spv::Id uniform_system_constants_;
+   spv::Id uniform_float_constants_;
+diff --git a/include/rex/graphics/vulkan/command_processor.h b/include/rex/graphics/vulkan/command_processor.h
+index 696ff48..8464944 100644
+--- a/include/rex/graphics/vulkan/command_processor.h
++++ b/include/rex/graphics/vulkan/command_processor.h
+@@ -166,6 +166,10 @@ class VulkanCommandProcessor : public CommandProcessor {
+                         VkPipelineStageFlags wait_stage_mask);
+
+   uint64_t GetCurrentFrame() const { return frame_current_; }
++  // Prompt uploads share the per-frame pool's flush and fence lifetime.
++  uint8_t* AfroUploadGlyphs(size_t bytes, VkBuffer& buffer, VkDeviceSize& offset) {
++    return uniform_buffer_pool_->Request(frame_current_, bytes, 16, buffer, offset);
++  }
+   uint64_t GetCompletedFrame() const { return frame_completed_; }
+
+   // Submission must be open to insert barriers. If no pipeline stages access
+@@ -485,6 +489,7 @@ class VulkanCommandProcessor : public CommandProcessor {
+   void DestroySwapFxaaSourceImage();
+
+   void UpdateDynamicState(const draw_util::ViewportInfo& viewport_info, bool primitive_polygonal,
++                          bool quad_gs,
+                           reg::RB_DEPTHCONTROL normalized_depth_control);
+   void UpdateSystemConstantValues(
+       bool primitive_polygonal,
+diff --git a/include/rex/ui/vulkan/presenter.h b/include/rex/ui/vulkan/presenter.h
+index 56ee43b..14ca1d6 100644
+--- a/include/rex/ui/vulkan/presenter.h
++++ b/include/rex/ui/vulkan/presenter.h
+@@ -353,7 +353,7 @@ class VulkanPresenter final : public Presenter {
+         const VulkanDevice* vulkan_device, VkSurfaceKHR surface, uint32_t width, uint32_t height,
+         VkSwapchainKHR old_swapchain, uint32_t& present_queue_family_out,
+         VkFormat& image_format_out, VkExtent2D& image_extent_out, bool& is_fifo_out,
+-        bool& ui_surface_unusable_out);
++        bool& host_vsync_out, bool& ui_surface_unusable_out);
+
+     // Destroys the swapchain and its derivatives, nulls `swapchain` and returns
+     // the original swapchain object, if it existed, for use as oldSwapchain if
+@@ -414,6 +414,7 @@ class VulkanPresenter final : public Presenter {
+     VkSwapchainKHR swapchain = VK_NULL_HANDLE;
+     VkExtent2D swapchain_extent = {};
+     bool swapchain_is_fifo = false;
++    bool host_vsync = false;
+     std::vector<VkImage> swapchain_images;
+     std::vector<SwapchainFramebuffer> swapchain_framebuffers;
+   };
+diff --git a/src/graphics/pipeline/shader/spirv_translator.cpp b/src/graphics/pipeline/shader/spirv_translator.cpp
+index 1774f97..b53f490 100644
+--- a/src/graphics/pipeline/shader/spirv_translator.cpp
++++ b/src/graphics/pipeline/shader/spirv_translator.cpp
+@@ -257,6 +257,9 @@ void SpirvShaderTranslator::StartTranslation() {
+   spv::Id type_uint4_array_4 =
+       builder_->makeArrayType(type_uint4_, builder_->makeUintConstant(4), sizeof(uint32_t) * 4);
+   builder_->addDecoration(type_uint4_array_4, spv::DecorationArrayStride, sizeof(uint32_t) * 4);
++  spv::Id type_float4_array_32 =
++      builder_->makeArrayType(type_float4_, builder_->makeUintConstant(32), sizeof(float) * 4);
++  builder_->addDecoration(type_float4_array_32, spv::DecorationArrayStride, sizeof(float) * 4);
+   const SystemConstant system_constants[] = {
+       {"flags", offsetof(SystemConstants, flags), type_uint_},
+       {"vertex_index_load_address", offsetof(SystemConstants, vertex_index_load_address),
+@@ -309,6 +312,8 @@ void SpirvShaderTranslator::StartTranslation() {
+       {"edram_rt_keep_mask", offsetof(SystemConstants, edram_rt_keep_mask), type_uint4_array_2},
+       {"edram_rt_clamp", offsetof(SystemConstants, edram_rt_clamp), type_float4_array_4},
+       {"edram_blend_constant", offsetof(SystemConstants, edram_blend_constant), type_float4_},
++      {"texture_integer_scale", offsetof(SystemConstants, texture_integer_scale),
++       type_float4_array_32},
+   };
+   id_vector_temp_.clear();
+   id_vector_temp_.reserve(rex::countof(system_constants));
+diff --git a/src/graphics/pipeline/shader/spirv_translator_fetch.cpp b/src/graphics/pipeline/shader/spirv_translator_fetch.cpp
+index 9ce3bb4..ca2f555 100644
+--- a/src/graphics/pipeline/shader/spirv_translator_fetch.cpp
++++ b/src/graphics/pipeline/shader/spirv_translator_fetch.cpp
+@@ -2029,6 +2029,14 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
+           }
+         }
+
++        // Restore the integer range after signedness and before exponent bias.
++        id_vector_temp_.clear();
++        id_vector_temp_.push_back(builder_->makeIntConstant(kSystemConstantTextureIntegerScale));
++        id_vector_temp_.push_back(builder_->makeIntConstant(fetch_constant_index));
++        spv::Id integer_scale = builder_->createLoad(
++            builder_->createAccessChain(spv::StorageClassUniform, uniform_system_constants_,
++                                        id_vector_temp_),
++            spv::NoPrecision);
+         // Apply the exponent bias from the bits 13:18 of the fetch constant
+         // word 4.
+         spv::Id result_exponent_bias = builder_->createBinBuiltinCall(
+@@ -2040,8 +2048,12 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
+           uint32_t result_component_index;
+           while (rex::bit_scan_forward(result_remaining_components, &result_component_index)) {
+             result_remaining_components &= ~(UINT32_C(1) << result_component_index);
++            spv::Id lane_scale = builder_->createCompositeExtract(
++                integer_scale, type_float_, result_component_index);
++            spv::Id scaled = builder_->createNoContractionBinOp(
++                spv::OpFMul, type_float_, result[result_component_index], lane_scale);
+             result[result_component_index] = builder_->createNoContractionBinOp(
+-                spv::OpFMul, type_float_, result[result_component_index], result_exponent_bias);
++                spv::OpFMul, type_float_, scaled, result_exponent_bias);
+           }
+         }
+       }
+diff --git a/src/graphics/vulkan/command_processor.cpp b/src/graphics/vulkan/command_processor.cpp
+index 001f36b..c41ad7d 100644
+--- a/src/graphics/vulkan/command_processor.cpp
++++ b/src/graphics/vulkan/command_processor.cpp
+@@ -69,6 +69,10 @@ REXCVAR_DEFINE_BOOL(vulkan_dynamic_rendering, true, "GPU/Vulkan",
+                     "device (falls back to render passes otherwise)")
+     .lifecycle(rex::cvar::Lifecycle::kHotReload);
+
++#if REX_HAS_D3D12
++REXCVAR_DECLARE(std::string, afro_quad_depth_offset);
++#endif
++
+ namespace rex::graphics::vulkan {
+
+ namespace {
+@@ -803,7 +807,7 @@ bool VulkanCommandProcessor::SetupContext() {
+   // 16384 is bigger than any single uniform buffer that Xenia needs, but is the
+   // minimum maxUniformBufferRange, thus the safe minimum amount.
+   uniform_buffer_pool_ = std::make_unique<ui::vulkan::VulkanUploadBufferPool>(
+-      vulkan_device, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
++      vulkan_device, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+       rex::align(std::max(ui::GraphicsUploadBufferPool::kDefaultPageSize, size_t(16384)),
+                  size_t(device_properties.minUniformBufferOffsetAlignment)));
+
+@@ -2408,6 +2412,25 @@ void VulkanCommandProcessor::IssueSwap(uint32_t frontbuffer_ptr, uint32_t frontb
+   uint32_t display_width = std::max(uint32_t(1), uint32_t(video_mode.display_width));
+   uint32_t display_height = std::max(uint32_t(1), uint32_t(video_mode.display_height));
+
++#if REX_PLATFORM_WIN32
++  // afro: the game's executable may show this frame at another aspect than the
++  // video mode's: its ultrawide picture goes back to 16:9 for full-screen movies
++  // and the loading screen (afrorecomp.exe afro_display_aspect, looked up by name
++  // so any other executable is unaffected).
++  {
++    using AfroDisplayAspectFn = int (*)(uint32_t*, uint32_t*);
++    static const AfroDisplayAspectFn afro_display_aspect = reinterpret_cast<AfroDisplayAspectFn>(
++        reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(nullptr), "afro_display_aspect")));
++    if (afro_display_aspect) {
++      uint32_t w = display_width, h = display_height;
++      if (afro_display_aspect(&w, &h) && w && h) {
++        display_width = w;
++        display_height = h;
++      }
++    }
++  }
++#endif
++
+   presenter->RefreshGuestOutput(
+       guest_output_width, guest_output_height, display_width, display_height,
+       [this, guest_output_width, guest_output_height, frontbuffer_format, swap_texture_view,
+@@ -3933,7 +3956,9 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, uint32_t
+       host_render_targets_used, pixel_shader && pixel_shader->writes_depth(), viewport_info);
+
+   // Update dynamic graphics pipeline state.
+-  UpdateDynamicState(viewport_info, primitive_polygonal, normalized_depth_control);
++  const bool quad_gs = !primitive_processing_result.IsTessellated() &&
++      primitive_processing_result.host_primitive_type == xenos::PrimitiveType::kQuadList;
++  UpdateDynamicState(viewport_info, primitive_polygonal, quad_gs, normalized_depth_control);
+
+   auto vgt_draw_initiator = regs.Get<reg::VGT_DRAW_INITIATOR>();
+
+@@ -5653,7 +5678,7 @@ void VulkanCommandProcessor::DestroySwapFxaaSourceImage() {
+ }
+
+ void VulkanCommandProcessor::UpdateDynamicState(const draw_util::ViewportInfo& viewport_info,
+-                                                bool primitive_polygonal,
++                                                bool primitive_polygonal, bool quad_gs,
+                                                 reg::RB_DEPTHCONTROL normalized_depth_control) {
+ #if XE_GPU_FINE_GRAINED_DRAW_SCOPES
+   SCOPE_profile_cpu_f("gpu");
+@@ -5703,11 +5728,28 @@ void VulkanCommandProcessor::UpdateDynamicState(const draw_util::ViewportInfo& v
+   scissor_rect.extent.height = scissor.extent[1];
+   SetScissor(scissor_rect);
+
++  float ndc_add = 0.0f;
+   if (render_target_cache_->GetPath() == RenderTargetCache::Path::kHostRenderTargets) {
+     // Depth bias.
+     float depth_bias_constant_factor, depth_bias_slope_factor;
+     draw_util::GetPreferredFacePolygonOffset(regs, primitive_polygonal, depth_bias_slope_factor,
+                                              depth_bias_constant_factor);
++    // Match the D3D12 quad correction only when the GS will actually run.
++    // Keep raster slope bias, and preserve the original bias for other draws.
++    if (quad_gs && depth_bias_constant_factor != 0.0f) {
++#if REX_HAS_D3D12
++      const auto& mode = REXCVAR_GET(afro_quad_depth_offset);
++#else
++      constexpr std::string_view mode = "half";
++#endif
++      const float range = viewport_info.z_max - viewport_info.z_min;
++      if ((mode == "half" || mode == "full") && range > 1.0e-8f && range < 1.0e8f) {
++        const int32_t bias = draw_util::GetD3D10IntegerPolygonOffset(
++            regs.Get<reg::RB_DEPTH_INFO>().depth_format, depth_bias_constant_factor);
++        ndc_add = (mode == "half" ? 0.5f : 1.0f) * (float(bias) / 16777216.0f) / range;
++        depth_bias_constant_factor = 0.0f;
++      }
++    }
+     depth_bias_constant_factor *=
+         regs.Get<reg::RB_DEPTH_INFO>().depth_format == xenos::DepthRenderTargetFormat::kD24S8
+             ? draw_util::kD3D10PolygonOffsetFactorUnorm24
+@@ -5855,6 +5897,12 @@ void VulkanCommandProcessor::UpdateDynamicState(const draw_util::ViewportInfo& v
+     }
+   }
+
++  if (system_constants_.afro_quad_depth_ndc_add != ndc_add) {
++    system_constants_.afro_quad_depth_ndc_add = ndc_add;
++    current_constant_buffers_up_to_date_ &=
++        ~(UINT32_C(1) << SpirvShaderTranslator::kConstantBufferSystem);
++  }
++
+   // TODO(Triang3l): VK_EXT_extended_dynamic_state and
+   // VK_EXT_extended_dynamic_state2.
+ }
+@@ -6179,6 +6227,16 @@ void VulkanCommandProcessor::UpdateSystemConstantValues(
+       uint32_t texture_signs_mask = ((UINT32_C(1) << 8) - 1) << texture_signs_shift;
+       dirty |= (texture_signs_uint & texture_signs_mask) != texture_signs_shifted;
+       texture_signs_uint = (texture_signs_uint & ~texture_signs_mask) | texture_signs_shifted;
++      // Same packed channel widths and sign bits as the D3D12 integer fetch
++      // fix. Expand once per binding rather than per sampled pixel.
++      uint32_t packed = texture_cache_->GetActiveIntegerScaleBits(texture_index);
++      for (uint32_t lane = 0; lane < 4; ++lane, packed >>= 5) {
++        uint32_t bits = (packed & 15) + 1 - ((packed >> 4) & 1);
++        float scale = float((1u << bits) - 1);
++        float& current = system_constants_.texture_integer_scale[texture_index][lane];
++        dirty |= current != scale;
++        current = scale;
++      }
+       textures_resolution_scaled |=
+           uint32_t(texture_cache_->IsActiveTextureResolutionScaled(texture_index)) << texture_index;
+     }
+diff --git a/src/graphics/vulkan/pipeline_cache.cpp b/src/graphics/vulkan/pipeline_cache.cpp
+index 91ac08f..f3082ce 100644
+--- a/src/graphics/vulkan/pipeline_cache.cpp
++++ b/src/graphics/vulkan/pipeline_cache.cpp
+@@ -1941,6 +1941,13 @@ VkShaderModule VulkanPipelineCache::GetGeometryShader(GeometryShaderKey key) {
+     builder.addMemberDecoration(
+         type_system_constants, kPointConstantUserClipPlanes, spv::DecorationOffset,
+         int(offsetof(SpirvShaderTranslator::SystemConstants, user_clip_planes)));
++  } else if (key.type == PipelineGeometryShader::kQuadList) {
++    id_vector_temp.assign(1, type_float);
++    type_system_constants = builder.makeStructType(id_vector_temp, "XeSystemConstants");
++    builder.addMemberName(type_system_constants, 0, "afro_quad_depth_ndc_add");
++    builder.addMemberDecoration(
++        type_system_constants, 0, spv::DecorationOffset,
++        int(offsetof(SpirvShaderTranslator::SystemConstants, afro_quad_depth_ndc_add)));
+   }
+   spv::Id uniform_system_constants = spv::NoResult;
+   if (type_system_constants != spv::NoType) {
+@@ -2798,6 +2805,12 @@ VkShaderModule VulkanPipelineCache::GetGeometryShader(GeometryShaderKey key) {
+         const_point_coordinates_zero = builder.makeCompositeConstant(type_float2, id_vector_temp);
+       }
+
++      id_vector_temp.assign(1, builder.makeIntConstant(0));
++      spv::Id quad_ndc_add = builder.createLoad(
++          builder.createAccessChain(spv::StorageClassUniform, uniform_system_constants,
++                                    id_vector_temp),
++          spv::NoPrecision);
++
+       // Build the triangle strip from the original quad vertices in the
+       // 0, 1, 3, 2 order (like specified for GL_QUAD_STRIP).
+       // TODO(Triang3l): Find the correct decomposition of quads into triangles
+@@ -2825,6 +2838,13 @@ VkShaderModule VulkanPipelineCache::GetGeometryShader(GeometryShaderKey key) {
+         spv::Id vertex_position = builder.createLoad(
+             builder.createAccessChain(spv::StorageClassInput, in_gl_per_vertex, id_vector_temp),
+             spv::NoPrecision);
++        // Move clip Z by W times the desired post-divide offset.
++        spv::Id z = builder.createCompositeExtract(vertex_position, type_float, 2);
++        spv::Id w = builder.createCompositeExtract(vertex_position, type_float, 3);
++        spv::Id shifted = builder.createBinOp(
++            spv::OpFAdd, type_float, z,
++            builder.createBinOp(spv::OpFMul, type_float, w, quad_ndc_add));
++        vertex_position = builder.createCompositeInsert(shifted, vertex_position, type_float4, 2);
+         id_vector_temp.clear();
+         id_vector_temp.push_back(const_member_out_gl_per_vertex_position);
+         builder.createStore(
+diff --git a/src/graphics/vulkan/texture_cache.cpp b/src/graphics/vulkan/texture_cache.cpp
+index ecbd940..273007e 100644
+--- a/src/graphics/vulkan/texture_cache.cpp
++++ b/src/graphics/vulkan/texture_cache.cpp
+@@ -15,6 +15,7 @@
+ #include <cstring>
+ #include <utility>
+
++#include "../afro_glyphs.h"
+ #include <rex/assert.h>
+ #include <rex/bit.h>
+ #include <rex/logging.h>
+@@ -1741,8 +1742,53 @@ bool VulkanTextureCache::LoadTextureDataFromResidentMemoryImpl(Texture& texture,
+         texture_dst_access_mask, texture_old_layout, texture_new_layout);
+   }
+   command_processor_.SubmitBarriers(true);
++  // afro: button prompts. Known prompt textures are remembered (so they reload
++  // when the controller family changes) and, for a non-Xbox family with an
++  // icon on disk, the loaded levels are replaced by that icon.
++  const std::vector<afro_glyphs::Level>* afro_levels = nullptr;
++  if (!texture_key.scaled_resolve && !is_3d && array_size == 1 && level_packed != 0 &&
++      guest_format == xenos::TextureFormat::k_DXT4_5) {
++    afro_glyphs::GuestTexture afro_texture;
++    afro_texture.width = width;
++    afro_texture.height = height;
++    afro_texture.is_dxt5 = true;
++    afro_texture.is_2d = dimension == xenos::DataDimension::k2DOrStacked;
++    afro_texture.tiled = texture_key.tiled != 0;
++    afro_texture.scaled_resolve = false;
++    afro_texture.endianness = uint32_t(texture_key.endianness);
++    afro_texture.row_pitch_bytes = guest_layout.base.row_pitch_bytes;
++    afro_texture.base =
++        shared_memory().AfroGuestMemory().TranslatePhysical<const uint8_t*>(
++            texture_key.base_page << 12);
++    int32_t afro_glyph = afro_glyphs::Identify(afro_texture);
++    if (afro_glyph >= 0) {
++      AfroRegisterGlyphTexture(texture_key);
++      if (host_format.format == VK_FORMAT_BC3_UNORM_BLOCK) {
++        afro_levels = afro_glyphs::GetReplacement(afro_glyphs::ResolvedFamily(), afro_glyph,
++                                                  width, height, texture_key.mip_max_level + 1);
++      }
++    }
++  }
++
++  // BC3 mips are tightly packed and each is a multiple of 16 bytes.
++  // Keep the normal scratch transfer if no replacement is available.
++  VkBuffer copy_buffer = scratch_buffer;
++  VkDeviceSize glyph_offset = 0;
++  if (afro_levels && level_last < afro_levels->size()) {
++    size_t bytes = 0;
++    for (uint32_t i = level_first; i <= level_last; ++i) bytes += (*afro_levels)[i].data.size();
++    VkBuffer glyph_buffer;
++    if (uint8_t* dst = command_processor_.AfroUploadGlyphs(bytes, glyph_buffer, glyph_offset)) {
++      for (uint32_t i = level_first; i <= level_last; ++i) {
++        const auto& data = (*afro_levels)[i].data;
++        std::memcpy(dst, data.data(), data.size());
++        dst += data.size();
++      }
++      copy_buffer = glyph_buffer;
++    }
++  }
+   VkBufferImageCopy* copy_regions = command_buffer.CmdCopyBufferToImageEmplace(
+-      scratch_buffer, vulkan_texture.image(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
++      copy_buffer, vulkan_texture.image(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+       level_last - level_first + 1);
+   for (uint32_t level = level_first; level <= level_last; ++level) {
+     VkBufferImageCopy& copy_region = copy_regions[level - level_first];
+@@ -1769,6 +1815,12 @@ bool VulkanTextureCache::LoadTextureDataFromResidentMemoryImpl(Texture& texture,
+     }
+     copy_region.bufferRowLength = level_host_layout.x_pitch_blocks * host_block_width;
+     copy_region.bufferImageHeight = level_host_layout.y_pitch_blocks * host_block_height;
++    if (copy_buffer != scratch_buffer) {
++      copy_region.bufferOffset = glyph_offset;
++      copy_region.bufferRowLength = 0;
++      copy_region.bufferImageHeight = 0;
++      glyph_offset += (*afro_levels)[level].data.size();
++    }
+     copy_region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+     copy_region.imageSubresource.mipLevel = level;
+     copy_region.imageSubresource.baseArrayLayer = 0;
+diff --git a/src/ui/vulkan/vulkan_presenter.cpp b/src/ui/vulkan/vulkan_presenter.cpp
+index 23645ef..7f95353 100644
+--- a/src/ui/vulkan/vulkan_presenter.cpp
++++ b/src/ui/vulkan/vulkan_presenter.cpp
+@@ -46,6 +46,10 @@
+ #include <rex/ui/surface_mac.h>
+ #endif
+
++#if REX_HAS_D3D12
++REXCVAR_DECLARE(bool, afro_host_vsync);
++#endif
++
+ REXCVAR_DEFINE_BOOL(present_render_pass_clear, true, "UI/Presenter",
+                     "Clear render pass during presentation");
+
+@@ -769,7 +773,8 @@ VulkanPresenter::ConnectOrReconnectPaintingToSurfaceFromUIThread(Surface& new_su
+     paint_context_.swapchain = PaintContext::CreateSwapchainForVulkanSurface(
+         vulkan_device_, paint_context_.vulkan_surface, new_surface_width, new_surface_height,
+         old_swapchain, paint_context_.present_queue_family, new_swapchain_format,
+-        paint_context_.swapchain_extent, paint_context_.swapchain_is_fifo, surface_unusable);
++        paint_context_.swapchain_extent, paint_context_.swapchain_is_fifo,
++        paint_context_.host_vsync, surface_unusable);
+     // Destroy the old swapchain that may be retired now.
+     if (old_swapchain != VK_NULL_HANDLE) {
+       dfn.vkDestroySwapchainKHR(device, old_swapchain, nullptr);
+@@ -873,7 +878,8 @@ VulkanPresenter::ConnectOrReconnectPaintingToSurfaceFromUIThread(Surface& new_su
+     paint_context_.swapchain = PaintContext::CreateSwapchainForVulkanSurface(
+         vulkan_device_, paint_context_.vulkan_surface, new_surface_width, new_surface_height,
+         VK_NULL_HANDLE, paint_context_.present_queue_family, new_swapchain_format,
+-        paint_context_.swapchain_extent, paint_context_.swapchain_is_fifo, surface_unusable);
++        paint_context_.swapchain_extent, paint_context_.swapchain_is_fifo,
++        paint_context_.host_vsync, surface_unusable);
+     if (paint_context_.swapchain == VK_NULL_HANDLE) {
+       // Failed to create the swapchain for the new Vulkan surface - destroy the
+       // Vulkan surface.
+@@ -1109,7 +1115,8 @@ bool VulkanPresenter::RefreshGuestOutputImpl(
+ VkSwapchainKHR VulkanPresenter::PaintContext::CreateSwapchainForVulkanSurface(
+     const VulkanDevice* vulkan_device, VkSurfaceKHR surface, uint32_t width, uint32_t height,
+     VkSwapchainKHR old_swapchain, uint32_t& present_queue_family_out, VkFormat& image_format_out,
+-    VkExtent2D& image_extent_out, bool& is_fifo_out, bool& ui_surface_unusable_out) {
++    VkExtent2D& image_extent_out, bool& is_fifo_out, bool& host_vsync_out,
++    bool& ui_surface_unusable_out) {
+   ui_surface_unusable_out = false;
+
+   const VulkanInstance::Functions& ifn = vulkan_device->vulkan_instance()->functions();
+@@ -1381,7 +1388,17 @@ VkSwapchainKHR VulkanPresenter::PaintContext::CreateSwapchainForVulkanSurface(
+   // interfering with GPU command processing, and also to allow tearing so
+   // variable refresh rate may be used where it's available.
+   // Note: If the priorities here are changes, update the cvar descriptions.
+-  if (REXCVAR_GET(vulkan_allow_present_mode_immediate) &&
++  // Host VSync uses Vulkan's guaranteed FIFO mode. The game still caps
++  // its own frame rate, without relying on the D3D12 display wait.
++#if REX_HAS_D3D12
++  host_vsync_out = REXCVAR_GET(afro_host_vsync);
++#else
++  host_vsync_out = false;
++#endif
++  if (host_vsync_out) {
++    swapchain_create_info.presentMode = VK_PRESENT_MODE_FIFO_KHR;
++    REXLOG_INFO("afro: Vulkan Host VSync enabled (FIFO)");
++  } else if (REXCVAR_GET(vulkan_allow_present_mode_immediate) &&
+       std::find(present_modes.cbegin(), present_modes.cend(), VK_PRESENT_MODE_IMMEDIATE_KHR) !=
+           present_modes.cend()) {
+     // Allowing tearing to reduce latency, and possibly variable refresh rate
+@@ -1529,6 +1546,13 @@ bool VulkanPresenter::GuestOutputImage::Initialize() {
+ }
+
+ Presenter::PaintResult VulkanPresenter::PaintAndPresentImpl(bool execute_ui_drawers) {
++#if REX_HAS_D3D12
++  // Switching VSync from the in-game menu needs a new swapchain. Request
++  // the normal UI-thread reconnect before acquiring an image.
++  if (paint_context_.host_vsync != REXCVAR_GET(afro_host_vsync)) {
++    return PaintResult::kNotPresentedConnectionOutdated;
++  }
++#endif
+   // Begin the submission in place of the one not currently potentially used on
+   // the GPU.
+   uint64_t current_paint_submission_index =

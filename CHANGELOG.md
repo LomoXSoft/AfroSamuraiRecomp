@@ -2,6 +2,14 @@
 
 Newest first. Versions are in `app/VERSION`.
 
+## 0.4.2 (unreleased) – Experimental Vulkan on Windows
+- Added a Graphics API selector to the Windows launcher and RecompLauncher.
+  Direct3D 12 stays selected until you choose Vulkan. If Vulkan cannot create
+  the graphics provider or presenter, startup retries with Direct3D 12.
+- Added Vulkan support for button prompts, integer textures, quad depth offsets,
+  ultrawide movie framing and Host VSync. Linux and Steam Deck keep their
+  existing Proton renderer.
+
 ## 0.4.1 – Experimental Linux Easy Setup for RecompLauncher
 - Added a Linux x64 launcher archive for Linux PCs and Steam Deck. Easy Setup
   checks your USA or European disc, builds on Linux and starts the game

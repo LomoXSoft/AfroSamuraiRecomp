@@ -13,6 +13,9 @@
 #include <rex/filesystem.h>
 #include <rex/logging.h>
 #include <rex/rex_app.h>
+#ifdef AFRO_WINDOWS_VULKAN
+#include <rex/system/gpu_plugin.h>
+#endif
 
 #include <functional>
 
@@ -53,6 +56,26 @@ class AfrorecompApp : public rex::ReXApp {
       config.gpu_plugin = "xenos";
       REXLOG_INFO("afro: no --gpu_plugin given, using xenos");
     }
+#ifdef AFRO_WINDOWS_VULKAN
+    if (!config.graphics && config.gpu_plugin == "xenos") {
+      const auto gpu = rex::cvar::GetFlagByName("gpu");
+      if (gpu == "vulkan") {
+        // SetupPresentation is idempotent. Try before ReXApp creates the
+        // window or attaches the guest so a failed provider can be discarded.
+        auto vk = rex::system::LoadGpuPlugin(config.gpu_plugin, "vulkan");
+        if (vk && XSUCCEEDED(vk->SetupPresentation(&app_context()))) {
+          config.graphics = std::move(vk);
+          REXLOG_INFO("afro: graphics API Vulkan (experimental)");
+          return;
+        }
+        REXLOG_WARN("afro: Vulkan initialization failed, falling back to Direct3D 12");
+      } else if (gpu != "d3d12") {
+        REXLOG_WARN("afro: unknown GPU backend '{}', using Direct3D 12", gpu);
+      }
+      // Leave graphics empty for ReXApp's usual D3D12-first plugin loading.
+      REXLOG_INFO("afro: graphics API Direct3D 12");
+    }
+#endif
   }
   // void OnLoadXexImage(std::string& xex_image) override {}
   // void OnPostLoadXexImage() override {}

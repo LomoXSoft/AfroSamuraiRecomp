@@ -1,5 +1,19 @@
 # ReXGlue GPU plugin and runtime patches
 
+## zzzzzzzzzzzzzzzzz-afro-vulkan.patch (Windows GPU plugin and runtime, BSD-3)
+
+The Windows build enables both graphics backends. Vulkan loads the driver
+at runtime. The app probes presentation before guest startup so ReXGlue can
+still take its default Direct3D 12 path on initialization failure.
+
+The Vulkan patch reuses the texture cache's integer scale bits and the
+button glyph matcher. The SPIR-V translator restores integer channels
+after signedness and before exponent bias. New uniform fields follow the
+tessellation fields to preserve the offsets used by helper shaders. The
+quad depth adjustment applies only to actual quad geometry shader draws
+on the host render target path. The Vulkan presenter uses FIFO for Host
+VSync and reconnects when that setting changes.
+
 ## zzzzzzzzzzzzzzzz-afro-gpu-batches.patch (GPU plugin, BSD-3)
 
 The D3D12 command processor compares float and Boolean/loop constants
