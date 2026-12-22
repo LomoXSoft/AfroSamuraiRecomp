@@ -4,6 +4,13 @@ For the current version (`app/VERSION`). These come from test runs on one PC
 and from reports, not from an independent full playthrough. Older lists are in
 the Git history and the release notes in `docs/releases/`.
 
+## Windows Vulkan (experimental)
+- Intel Iris Xe still needs testing. If graphics look wrong after startup,
+  switch back to Direct3D 12 under Graphics API and restart the game.
+  The automatic fallback covers provider and presenter initialization.
+- Please include the scene, GPU, driver version and relevant log when
+  reporting a difference between the two renderers.
+
 ## Linux and Steam Deck
 - RecompLauncher Easy Setup is experimental. Use the Linux x64 archive.
   If the launcher offers the Windows ZIP or a source folder, follow the

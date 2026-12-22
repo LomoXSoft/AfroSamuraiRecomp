@@ -2,7 +2,7 @@
 
 Newest first. Versions are in `app/VERSION`.
 
-## 0.4.2 (unreleased) – Experimental Vulkan on Windows
+## 0.4.2 – Experimental Vulkan on Windows
 - Added a Graphics API selector to the Windows launcher and RecompLauncher.
   Direct3D 12 stays selected until you choose Vulkan. If Vulkan cannot create
   the graphics provider or presenter, startup retries with Direct3D 12.
