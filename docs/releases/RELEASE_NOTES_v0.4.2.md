@@ -30,6 +30,8 @@ Vulkan supports button prompts, ultrawide movie framing and Host VSync. This rel
 
 ## Testing and feedback
 
-Testing covered the European disc on a Radeon RX 9060 XT, including combat at the 30 and 60 FPS settings, 2× resolution, FSR, FXAA and automatic fallback with the Vulkan driver unavailable. **Intel Iris Xe is still unverified.** Performance varies by GPU and scene.
+Testing covered the European disc on a Radeon RX 9060 XT, including combat at the 30 and 60 FPS settings, 2× resolution, FSR, FXAA and automatic fallback with the Vulkan driver unavailable.
+
+**Intel Iris Xe** — The player who reported the issue confirmed that switching to Vulkan in v0.4.2 resolved it on their system. Vulkan remains experimental. Performance varies by GPU and scene.
 
 If you try Vulkan on integrated graphics, please compare the same scene at the same resolution and frame rate on both renderers. [Report the results](https://github.com/LomoXSoft/AfroSamuraiRecomp/issues) with your GPU, driver version, disc region and `afro.log`. Please leave game files out of reports.
