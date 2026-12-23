@@ -5,16 +5,19 @@ and from reports, not from an independent full playthrough. Older lists are in
 the Git history and the release notes in `docs/releases/`.
 
 ## Windows Vulkan (experimental)
-- Intel Iris Xe still needs testing. If graphics look wrong after startup,
-  switch back to Direct3D 12 under Graphics API and restart the game.
+- Intel Iris Xe: a player who couldn't run v0.4.0 confirmed that v0.4.2 works
+  on their system. Other integrated graphics still need testing.
+- If graphics look wrong after startup, switch back to Direct3D 12 under
+  Graphics API and restart the game.
   The automatic fallback covers provider and presenter initialization.
 - Please include the scene, GPU, driver version and relevant log when
   reporting a difference between the two renderers.
 
 ## Linux and Steam Deck
-- RecompLauncher Easy Setup is experimental. Use the Linux x64 archive.
-  If the launcher offers the Windows ZIP or a source folder, follow the
-  [manual setup instructions](../README.md#linux-and-steam-deck-easy-setup-experimental).
+- The RecompLauncher store page only offers the Windows ZIP. Its setup stops on
+  Linux and Steam Deck before building. Use the Linux x64 archive with
+  [Add a build](../README.md#linux-and-steam-deck-easy-setup-experimental)
+  instead. This setup is experimental.
 - The game can close on startup if Proton cannot open an audio output.
   This happened on a minimal Ubuntu installation. Check that the system
   has a working audio device and the PulseAudio and ALSA client libraries.

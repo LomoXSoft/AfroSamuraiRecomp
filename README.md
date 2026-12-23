@@ -10,8 +10,9 @@ Europe and USA, title ID 4E4D07D8) to native Windows x64 using
 (or an ISO you dumped from it). The game executable is not released: it
 contains code translated from the game, so everyone builds it from their own copy.
 The Windows setup downloads its matching source package automatically.
-[RecompLauncher](#recomplauncher) has separate Windows and Linux downloads.
-On Steam Deck, see [Easy Setup](#linux-and-steam-deck-easy-setup-experimental)
+On Windows, you can also install it from [RecompLauncher](#recomplauncher).
+On Steam Deck and Linux, use [Add a build](#linux-and-steam-deck-easy-setup-experimental)
+in RecompLauncher (the store page only has the Windows ZIP)
 or the [standalone Linux installer](#linux-and-steamos-proton).
 
 ## Quick start
@@ -684,23 +685,27 @@ game's page.
 
 #### Linux and Steam Deck Easy Setup (experimental)
 
-Use `AfroSamuraiRecomp-v0.4.2-Linux-x64.tar.gz` for RecompLauncher.
+Don't install the game from its RecompLauncher store page on Linux or Steam
+Deck. The store only offers the Windows ZIP, and its setup stops there before
+building. Use **Add a build** with `AfroSamuraiRecomp-v0.4.2-Linux-x64.tar.gz`
+instead, as described below.
+
+This is the Windows game running through Proton, not a native Linux version.
 Setup runs on Linux and starts the finished game through Proton. Allow 20 GiB
 of free space on a Linux filesystem. The USA disc was tested on Ubuntu under
 WSL2 with GE-Proton and on a Steam Deck in Desktop Mode with Proton 11.
-On the Deck, setup from an extracted disc took about 18 minutes including
-tool downloads.
+On the Deck, setup of v0.4.1 from an extracted disc took about 18 minutes
+including tool downloads.
 
 1. In Desktop Mode install Proton through Steam or GE-Proton through
    RecompLauncher. The Linux launch script also supports `umu-run`.
-2. Choose the Linux x64 download in RecompLauncher. If the catalog only
-   offers the Windows ZIP or the standalone source archive, download the
+2. Download the
    [Linux Easy Setup archive](https://github.com/LomoXSoft/AfroSamuraiRecomp/releases/download/v0.4.2/AfroSamuraiRecomp-v0.4.2-Linux-x64.tar.gz)
    and extract it to its own empty folder. In RecompLauncher enable
    **Settings → Developers → Developer tools**, then use **Add a build**.
    Choose the folder containing `prepare.sh`, `play.sh` and `recomplauncher.json`.
-3. In Easy Setup select your European or USA Xbox 360 ISO or the extracted
-   disc folder containing `default.xex`, `common` and `xbox2`. Selecting the
+3. Press Play. In Easy Setup select your European or USA Xbox 360 ISO or the
+   extracted disc folder containing `default.xex`, `common` and `xbox2`. Selecting the
    RecompLauncher installation folder here will fail the disc check.
 4. Review the Microsoft license and tick the box if you accept. Start setup,
    then press Play. Keep build files for incremental updates. Deleting them

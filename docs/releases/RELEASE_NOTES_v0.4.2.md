@@ -7,12 +7,23 @@
 | Platform or purpose | Download | What to do |
 | --- | --- | --- |
 | **Windows** | [AfroSamuraiRecomp-setup-v0.4.2.exe](https://github.com/LomoXSoft/AfroSamuraiRecomp/releases/download/v0.4.2/AfroSamuraiRecomp-setup-v0.4.2.exe) | Run the installer. If the game is already installed, choose **Update**. |
+| **Steam Deck or Linux with RecompLauncher** | [AfroSamuraiRecomp-v0.4.2-Linux-x64.tar.gz](https://github.com/LomoXSoft/AfroSamuraiRecomp/releases/download/v0.4.2/AfroSamuraiRecomp-v0.4.2-Linux-x64.tar.gz) | Windows game through Proton. Add it with **Add a build** (steps below). Don't install it from the store page. |
 | **Linux or Steam Deck** | [AfroSamuraiRecomp-Linux-v0.4.2.desktop](https://github.com/LomoXSoft/AfroSamuraiRecomp/releases/download/v0.4.2/AfroSamuraiRecomp-Linux-v0.4.2.desktop) | Run the standalone installer. On Steam Deck, use Desktop Mode. |
 | **RecompLauncher on Windows** | [AfroSamuraiRecomp-v0.4.2-Windows-x64.zip](https://github.com/LomoXSoft/AfroSamuraiRecomp/releases/download/v0.4.2/AfroSamuraiRecomp-v0.4.2-Windows-x64.zip) | Install or update through RecompLauncher. It downloads this ZIP automatically. |
-| **RecompLauncher on Linux or Steam Deck** | [AfroSamuraiRecomp-v0.4.2-Linux-x64.tar.gz](https://github.com/LomoXSoft/AfroSamuraiRecomp/releases/download/v0.4.2/AfroSamuraiRecomp-v0.4.2-Linux-x64.tar.gz) | Choose **Linux x64** in RecompLauncher. If it's missing, follow the [manual Easy Setup instructions](https://github.com/LomoXSoft/AfroSamuraiRecomp/blob/v0.4.2/README.md#linux-and-steam-deck-easy-setup-experimental). |
 | Windows source package | [AfroSamuraiRecomp-setup-v0.4.2-files.bin](https://github.com/LomoXSoft/AfroSamuraiRecomp/releases/download/v0.4.2/AfroSamuraiRecomp-setup-v0.4.2-files.bin) | Windows setup downloads this automatically. |
 | Linux source package | [afrorecomp-linux-src-v0.4.2.tar.gz](https://github.com/LomoXSoft/AfroSamuraiRecomp/releases/download/v0.4.2/afrorecomp-linux-src-v0.4.2.tar.gz) | The standalone Linux installer downloads this automatically. |
 | Optional verification | [SHA256SUMS.txt](https://github.com/LomoXSoft/AfroSamuraiRecomp/releases/download/v0.4.2/SHA256SUMS.txt) | Compare the SHA-256 hash of your download with the matching entry. |
+
+### Steam Deck and Linux with RecompLauncher
+
+The store page only offers the Windows ZIP, and its setup stops on Linux. Use **Add a build** instead:
+
+1. In Desktop Mode, install Proton through Steam or GE-Proton through RecompLauncher. Keep 20 GiB free on a Linux drive.
+2. Extract the [Linux x64 archive](https://github.com/LomoXSoft/AfroSamuraiRecomp/releases/download/v0.4.2/AfroSamuraiRecomp-v0.4.2-Linux-x64.tar.gz) into its own empty folder.
+3. In RecompLauncher, turn on **Settings → Developers → Developer tools**, choose **Add a build** and select that folder.
+4. Press **Play**, choose your Xbox 360 ISO or extracted disc folder, review the Microsoft license and start setup.
+
+This is the Windows game running through Proton, not a native Linux version. This method was tested on a Steam Deck with v0.4.1.
 
 Linux and Steam Deck use Proton. For steadier frame pacing on Steam Deck, choose **30 FPS**. The new graphics API selector is Windows-only.
 
