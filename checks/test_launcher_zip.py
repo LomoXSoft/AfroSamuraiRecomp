@@ -191,7 +191,7 @@ def check_bat():
     if not any("Software\\Wine" in l for l in code) or "goto wine" not in text or ":wine" not in lines:
         fail("prepare.bat must stop under Wine/Proton before PowerShell")
     wine = "\n".join(lines[lines.index(":wine") + 1:])
-    if "Linux x64 Easy Setup" not in wine or "#linux-and-steam-deck-easy-setup-experimental" not in wine:
+    if "Linux-Proton Easy Setup" not in wine or "#linux-and-steam-deck-easy-setup-experimental" not in wine:
         fail("prepare.bat must direct Proton users to the Linux launcher package")
     if "install.sh" not in wine:
         fail("prepare.bat must point Linux players to install.sh")

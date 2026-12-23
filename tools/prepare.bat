@@ -10,7 +10,7 @@ if not errorlevel 1 goto wine
 powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%~dp0src\tools\prepare.ps1" %*
 exit /b %errorlevel%
 :wine
-echo This is the Windows download. On Linux or Steam Deck, use the Linux x64 Easy Setup archive.
+echo This is the Windows download. On Linux or Steam Deck, use the Linux-Proton Easy Setup archive.
 echo For the standalone installer, use install.sh or the Linux .desktop download.
 echo https://github.com/LomoXSoft/AfroSamuraiRecomp#linux-and-steam-deck-easy-setup-experimental
 exit /b 1

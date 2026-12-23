@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the unpacked Linux archive without a disc, downloads or license acceptance.
 
-python3 checks/test_linux_launcher.py [path/to/AfroSamuraiRecomp-v...-Linux-x64.tar.gz]
+python3 checks/test_linux_launcher.py [path/to/AfroSamuraiRecomp-v...-Linux-Proton.tar.gz]
 """
 import hashlib
 import io

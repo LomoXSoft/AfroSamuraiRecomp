@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Build the standalone Linux assets and the separate Easy Setup archive.
 
-  AfroSamuraiRecomp-v<ver>-Linux-x64.tar.gz
+  AfroSamuraiRecomp-v<ver>-Linux-Proton.tar.gz
       RecompLauncher only. Linux preparation and Play scripts, plus source.
+      It builds the Windows game for Proton (named Linux-x64 up to v0.4.2).
       The player supplies the disc. Older tags keep their original two assets.
 
   afrorecomp-linux-src-v<ver>.tar.gz
@@ -152,7 +153,7 @@ def main() -> None:
         fail(f"app/VERSION at {args.ref} is {ver}")
     args.out.mkdir(parents=True, exist_ok=True)
     tarball = f"afrorecomp-linux-src-v{ver}.tar.gz"
-    launcher = args.out / f"AfroSamuraiRecomp-v{ver}-Linux-x64.tar.gz"
+    launcher = args.out / f"AfroSamuraiRecomp-v{ver}-Linux-Proton.tar.gz"
     if args.launcher_only:
         import tempfile
         with tempfile.TemporaryDirectory() as tmp:

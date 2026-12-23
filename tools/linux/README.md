@@ -4,12 +4,13 @@ Build a private test archive from a committed revision at the repository root.
 
 ```sh
 python3 tools/linux/make_release_assets.py --launcher-only --ref HEAD --out out
-python3 checks/test_linux_launcher.py out/AfroSamuraiRecomp-v*-Linux-x64.tar.gz
+python3 checks/test_linux_launcher.py out/AfroSamuraiRecomp-v*-Linux-Proton.tar.gz
 ```
 
 For a release, the existing `--ref v<version> --out out` command produces the
 standalone source tarball, its matching desktop installer and the launcher
-archive, `AfroSamuraiRecomp-v<version>-Linux-x64.tar.gz`. The RecompLauncher store
+archive, `AfroSamuraiRecomp-v<version>-Linux-Proton.tar.gz` (`Linux-x64` up to v0.4.2).
+The name says Proton because the game inside is the Windows one. The RecompLauncher store
 only lists native Linux builds, so it doesn't offer this archive. Players add it
 with **Add a build** (see the [player instructions](../../README.md#linux-and-steam-deck-easy-setup-experimental)).
 Keep `afrorecomp-linux-src-*.tar.gz` for the desktop installer. The launcher
