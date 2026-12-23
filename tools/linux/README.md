@@ -9,7 +9,9 @@ python3 checks/test_linux_launcher.py out/AfroSamuraiRecomp-v*-Linux-x64.tar.gz
 
 For a release, the existing `--ref v<version> --out out` command produces the
 standalone source tarball, its matching desktop installer and the launcher
-archive. Use the exact catalog pattern `AfroSamuraiRecomp-*-Linux-x64.tar.gz`.
+archive, `AfroSamuraiRecomp-v<version>-Linux-x64.tar.gz`. The RecompLauncher store
+only lists native Linux builds, so it doesn't offer this archive. Players add it
+with **Add a build** (see the [player instructions](../../README.md#linux-and-steam-deck-easy-setup-experimental)).
 Keep `afrorecomp-linux-src-*.tar.gz` for the desktop installer. The launcher
 archive is a Linux setup and launch wrapper for the Windows game.
 
@@ -29,8 +31,7 @@ for Proton's Z drive. Without umu-run it searches Steam's default locations
 and compatibilitytools.d. Set `PROTONPATH` to a custom Proton directory.
 
 The automated test substitutes a compiler and a Proton runner in a temporary
-copy. Before enabling a catalog download, test a real local build on SteamOS
+copy. Before publishing a new archive, test a real local build on SteamOS
 with a retail disc. Check Play, a settings change and save restore, then
-rebuild with the original disc disconnected. Check the launcher health
-report for both platforms. Keep the public Windows entry unchanged until
-the Linux archive has passed those checks.
+rebuild with the original disc disconnected. The store entry uses the
+Windows ZIP, so check the launcher health report for it too.

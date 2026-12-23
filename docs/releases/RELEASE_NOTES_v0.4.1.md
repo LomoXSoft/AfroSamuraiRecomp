@@ -5,7 +5,7 @@ RecompLauncher can now build Afro Samurai on Linux from your own USA or European
 ## Linux and Steam Deck
 
 1. In Desktop Mode, install Proton through Steam or GE-Proton through RecompLauncher. Allow at least 20 GiB of free space on a Linux filesystem.
-2. Choose the **Linux x64** download in RecompLauncher. If the catalog still offers the Windows ZIP or the standalone source archive, extract the [Linux Easy Setup archive](https://github.com/LomoXSoft/AfroSamuraiRecomp/releases/download/v0.4.1/AfroSamuraiRecomp-v0.4.1-Linux-x64.tar.gz) into an empty folder. Enable **Settings → Developers → Developer tools**, then use **Add a build** to select the folder containing `prepare.sh` and `play.sh`.
+2. Don't install from the RecompLauncher store page. It only offers the Windows ZIP, and its setup stops on Linux. Extract the [Linux Easy Setup archive](https://github.com/LomoXSoft/AfroSamuraiRecomp/releases/download/v0.4.1/AfroSamuraiRecomp-v0.4.1-Linux-x64.tar.gz) into an empty folder. Enable **Settings → Developers → Developer tools**, then use **Add a build** to select the folder containing `prepare.sh` and `play.sh`.
 3. Press **Play**. When Easy Setup asks for your copy, choose your Xbox 360 ISO or the extracted disc folder containing `default.xex`, `common` and `xbox2`. The launcher installation folder cannot serve as your disc.
 4. Review the Microsoft license and tick the box if you accept. Start setup and wait for **Ready to Play**. Keep the build files for faster updates.
 
@@ -21,6 +21,6 @@ The launcher keeps the extracted game for future builds and manages settings and
 
 ## Test coverage
 
-Tested with the USA disc on a Steam Deck running SteamOS 3.9.5 in Desktop Mode with Proton 11. Setup from an extracted copy took about 18 minutes. New Game, checkpoint loading, sound and the built-in controls worked. The USA ISO was also tested on Ubuntu under WSL2 with GE-Proton. These tests used local builds. The live catalog download and Gaming Mode still need verification.
+Tested with the USA disc on a Steam Deck running SteamOS 3.9.5 in Desktop Mode with Proton 11. Setup from an extracted copy took about 18 minutes. New Game, checkpoint loading, sound and the built-in controls worked. The USA ISO was also tested on Ubuntu under WSL2 with GE-Proton. These tests used local builds. Gaming Mode still needs verification.
 
 Please include your disc region, operating system, Proton version and the relevant log when [reporting problems](https://github.com/LomoXSoft/AfroSamuraiRecomp/issues). Leave game files out of reports.

@@ -122,6 +122,7 @@ the Git history and the release notes in `docs/releases/`.
   the launcher keeps that language and the game runs in English.
 - No USA ISO SHA-1 is recorded yet: a USA ISO shows the "not verified" note, and
   its game files are checked after extraction.
-- Windows x64 only (D3D12).
+- The game is a Windows x64 program. It uses Direct3D 12 by default, with
+  experimental Vulkan on Windows. Linux and Steam Deck run it through Proton.
 - No install time is guaranteed on HDD, SSD or NVMe; SSD/NVMe recommended. A
   fresh install took 13 to 16 minutes on the test PC.

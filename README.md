@@ -178,7 +178,8 @@ of the whole game.
 - Supported: the Europe disc (Redump 17884, ISO SHA-1
   `29394DB1854DFC59C767D768C8D35E0A08ACB73D`) and the USA disc (new in 0.3.0).
   Other versions will not work.
-- Windows x64 only for now (D3D12).
+- Windows x64 program: Direct3D 12 by default, experimental Vulkan on Windows.
+  Linux and Steam Deck run it through Proton. There is no native Linux version.
 - Expect bugs; saves and settings may change between versions.
 
 ### 120 FPS (experimental)
