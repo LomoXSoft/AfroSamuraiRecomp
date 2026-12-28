@@ -84,7 +84,7 @@ if __name__ == "__main__":
         if not (disc / "default.xex").is_file():
             raise SystemExit("gamedata must contain default.xex")
         d3d = ("graphics API Direct3D 12", "DXGI adapter")
-        vk = ("graphics API Vulkan", "VulkanPresenter: Created")
+        vk = ("graphics API Vulkan", "Vulkan device: ", "VulkanPresenter: Created")
         run(exe, disc, "default", "", d3d)
         run(exe, disc, "saved Vulkan", "gpu = vulkan\nvsync = 2", (*vk, "Host VSync enabled (FIFO)"))
         run(exe, disc, "explicit override", "gpu = vulkan", d3d, ("--gpu=d3d12",))

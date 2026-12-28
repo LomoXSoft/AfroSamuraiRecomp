@@ -1,0 +1,248 @@
+diff --git a/include/rex/ui/afro_gpu_choice.h b/include/rex/ui/afro_gpu_choice.h
+new file mode 100644
+index 0000000..320a19b
+--- /dev/null
++++ b/include/rex/ui/afro_gpu_choice.h
+@@ -0,0 +1,88 @@
++#pragma once
++// afro: which graphics card to use on a PC with an integrated and a dedicated one.
++//
++// Windows lists the card that drives the screen first. On most laptops that is
++// the integrated one, so taking the first card runs the game on the slow GPU.
++// The providers use these helpers to move to a dedicated card, unless the
++// player chose a card for the game in Windows' graphics settings.
++
++#include <cstddef>
++#include <string>
++#include <string_view>
++#include <vector>
++
++#include <rex/platform.h>
++
++#if REX_PLATFORM_WIN32
++#include <windows.h>
++#endif
++
++namespace rex::ui::afro_gpu {
++
++struct Candidate {
++  bool usable = true;  // hardware that the renderer can start on
++  bool integrated = false;
++};
++
++// Index of the card to use instead of an integrated one. `candidates` are in
++// order of preference. Returns -1 to keep the current card.
++inline int DedicatedIndex(const std::vector<Candidate>& candidates) {
++  for (size_t i = 0; i < candidates.size(); ++i) {
++    if (candidates[i].usable && !candidates[i].integrated) return int(i);
++  }
++  return -1;
++}
++
++// GpuPreference from an entry of Windows' graphics settings, such as
++// "SwapEffectUpgradeEnable=1;GpuPreference=2;". 0 when it has none.
++inline unsigned long ParseWindowsPreference(std::wstring_view entry) {
++  constexpr std::wstring_view kKey = L"GpuPreference=";
++  size_t at = 0;
++  while (at < entry.size()) {
++    const size_t end = entry.find(L';', at);
++    const std::wstring_view part =
++        entry.substr(at, end == std::wstring_view::npos ? end : end - at);
++    if (part.substr(0, kKey.size()) == kKey) {
++      unsigned long value = 0;
++      for (wchar_t c : part.substr(kKey.size())) {
++        if (c < L'0' || c > L'9') break;
++        value = value * 10 + (unsigned long)(c - L'0');
++      }
++      return value;
++    }
++    if (end == std::wstring_view::npos) break;
++    at = end + 1;
++  }
++  return 0;
++}
++
++// 0 (let Windows decide) and 2 (high performance) allow a dedicated card. Any
++// other value is the player's own choice: 1 is power saving, larger values
++// name one specific card. Windows already lists that card first.
++inline bool PreferenceAllowsDedicated(unsigned long preference) {
++  return preference == 0 || preference == 2;
++}
++
++// The player's setting for this executable, 0 when there is none.
++inline unsigned long WindowsPreference() {
++#if REX_PLATFORM_WIN32
++  std::wstring exe(32768, L'\0');
++  exe.resize(GetModuleFileNameW(nullptr, exe.data(), DWORD(exe.size())));
++  wchar_t entry[1024] = {};
++  DWORD bytes = sizeof(entry);
++  if (exe.empty() ||
++      RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\DirectX\\UserGpuPreferences",
++                   exe.c_str(), RRF_RT_REG_SZ, nullptr, entry, &bytes) != ERROR_SUCCESS) {
++    return 0;
++  }
++  return ParseWindowsPreference(entry);
++#else
++  return 0;
++#endif
++}
++
++inline bool MayPreferDedicated() {
++  return PreferenceAllowsDedicated(WindowsPreference());
++}
++
++}  // namespace rex::ui::afro_gpu
+diff --git a/src/ui/d3d12/d3d12_provider.cpp b/src/ui/d3d12/d3d12_provider.cpp
+index bf8252b..74fe17c 100644
+--- a/src/ui/d3d12/d3d12_provider.cpp
++++ b/src/ui/d3d12/d3d12_provider.cpp
+@@ -10,14 +10,17 @@
+  */
+ 
+ #include <cstdlib>
++#include <vector>
+ 
+ #include <rex/cvar.h>
+ #include <rex/logging.h>
+ #include <rex/math.h>
++#include <rex/ui/afro_gpu_choice.h>
+ #include <rex/ui/d3d12/d3d12_immediate_drawer.h>
+ #include <rex/ui/d3d12/d3d12_presenter.h>
+ #include <rex/ui/d3d12/d3d12_provider.h>
+ 
++#include <dxgi1_6.h>
+ #include <malloc.h>
+ 
+ REXCVAR_DEFINE_BOOL(d3d12_debug, false, "UI/D3D12", "Enable Direct3D 12 and DXGI debug layer")
+@@ -37,6 +40,71 @@ REXCVAR_DEFINE_INT32(d3d12_queue_priority, 1, "UI/D3D12",
+                      "Graphics command queue priority (0=normal, 1=high, 2=realtime)")
+     .range(0, 2);
+ 
++namespace {
++// afro: a GPU that shares the system memory. A failed check counts as not
++// integrated, so an unknown card is left alone.
++bool AfroIsIntegrated(PFN_D3D12_CREATE_DEVICE create_device, IDXGIAdapter1* adapter) {
++  Microsoft::WRL::ComPtr<ID3D12Device> device;
++  if (FAILED(create_device(adapter, D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&device)))) {
++    return false;
++  }
++  D3D12_FEATURE_DATA_ARCHITECTURE architecture = {};
++  return SUCCEEDED(device->CheckFeatureSupport(D3D12_FEATURE_ARCHITECTURE, &architecture,
++                                               sizeof(architecture))) &&
++         architecture.UMA;
++}
++
++// afro: a dedicated card to use instead of `current`, or null to keep it. With
++// a single hardware adapter this returns before creating any device.
++Microsoft::WRL::ComPtr<IDXGIAdapter1> AfroDedicatedAdapter(PFN_D3D12_CREATE_DEVICE create_device,
++                                                           IDXGIFactory2* factory,
++                                                           IDXGIAdapter1* current) {
++  using Microsoft::WRL::ComPtr;
++  DXGI_ADAPTER_DESC1 current_desc;
++  ComPtr<IDXGIFactory6> factory6;
++  if (FAILED(current->GetDesc1(&current_desc)) ||
++      FAILED(factory->QueryInterface(IID_PPV_ARGS(&factory6)))) {
++    return nullptr;
++  }
++  std::vector<ComPtr<IDXGIAdapter1>> others;
++  ComPtr<IDXGIAdapter1> adapter;
++  for (UINT i = 0; factory6->EnumAdapterByGpuPreference(
++                       i, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE,
++                       IID_PPV_ARGS(adapter.ReleaseAndGetAddressOf())) == S_OK;
++       ++i) {
++    DXGI_ADAPTER_DESC1 desc;
++    if (SUCCEEDED(adapter->GetDesc1(&desc)) && !(desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) &&
++        (desc.AdapterLuid.LowPart != current_desc.AdapterLuid.LowPart ||
++         desc.AdapterLuid.HighPart != current_desc.AdapterLuid.HighPart)) {
++      others.push_back(adapter);
++    }
++  }
++  if (others.empty()) {
++    return nullptr;
++  }
++  const bool integrated = AfroIsIntegrated(create_device, current);
++  const unsigned long preference = rex::ui::afro_gpu::WindowsPreference();
++  REXGPU_INFO("afro gpu: {} more card(s), first one {}, Windows' setting for the game {}",
++              others.size(), integrated ? "integrated" : "dedicated", preference);
++  if (!integrated || !rex::ui::afro_gpu::PreferenceAllowsDedicated(preference)) {
++    return nullptr;
++  }
++  std::vector<rex::ui::afro_gpu::Candidate> candidates;
++  for (const auto& other : others) {
++    const bool usable = SUCCEEDED(
++        create_device(other.Get(), D3D_FEATURE_LEVEL_11_0, _uuidof(ID3D12Device), nullptr));
++    candidates.push_back({usable, usable && AfroIsIntegrated(create_device, other.Get())});
++  }
++  const int index = rex::ui::afro_gpu::DedicatedIndex(candidates);
++  if (index < 0) {
++    REXGPU_INFO("afro gpu: no dedicated card can start Direct3D 12, integrated one kept");
++    return nullptr;
++  }
++  REXGPU_INFO("afro gpu: using the dedicated card instead of the integrated one");
++  return others[size_t(index)];
++}
++}  // namespace
++
+ namespace rex::ui::d3d12 {
+ 
+ bool D3D12Provider::IsD3D12APIAvailable() {
+@@ -284,6 +352,12 @@ bool D3D12Provider::Initialize() {
+     dxgi_factory->Release();
+     return false;
+   }
++  if (REXCVAR_GET(d3d12_adapter) == -1) {
++    if (auto dedicated = AfroDedicatedAdapter(pfn_d3d12_create_device_, dxgi_factory, adapter)) {
++      adapter->Release();
++      adapter = dedicated.Detach();
++    }
++  }
+   DXGI_ADAPTER_DESC adapter_desc;
+   if (FAILED(adapter->GetDesc(&adapter_desc))) {
+     REXLOG_ERROR("Failed to get the DXGI adapter description");
+diff --git a/src/ui/vulkan/vulkan_provider.cpp b/src/ui/vulkan/vulkan_provider.cpp
+index 9eeb902..2f85cec 100644
+--- a/src/ui/vulkan/vulkan_provider.cpp
++++ b/src/ui/vulkan/vulkan_provider.cpp
+@@ -14,6 +14,7 @@
+ 
+ #include <rex/cvar.h>
+ #include <rex/logging.h>
++#include <rex/ui/afro_gpu_choice.h>
+ #include <rex/ui/vulkan/immediate_drawer.h>
+ #include <rex/ui/vulkan/presenter.h>
+ #include <rex/ui/vulkan/provider.h>
+@@ -130,6 +131,22 @@ std::unique_ptr<VulkanProvider> VulkanProvider::Create(const bool with_gpu_emula
+       }
+     }
+ 
++    // afro: with an integrated card first, try the dedicated ones before it.
++    const auto device_type = [&ifn](VkPhysicalDevice physical_device) {
++      VkPhysicalDeviceProperties properties;
++      ifn.vkGetPhysicalDeviceProperties(physical_device, &properties);
++      return properties.deviceType;
++    };
++    if (REXCVAR_GET(vulkan_device) < 0 && physical_devices_ordered.size() > 1 &&
++        device_type(physical_devices_ordered.front()) == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU &&
++        afro_gpu::MayPreferDedicated()) {
++      std::stable_partition(physical_devices_ordered.begin(), physical_devices_ordered.end(),
++                            [&](VkPhysicalDevice physical_device) {
++                              return device_type(physical_device) ==
++                                     VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
++                            });
++    }
++
+     for (const VkPhysicalDevice physical_device : physical_devices_ordered) {
+       provider->vulkan_device_ = VulkanDevice::CreateIfSupported(
+           provider->vulkan_instance_.get(), physical_device, with_gpu_emulation, with_presentation);
+@@ -146,6 +163,11 @@ std::unique_ptr<VulkanProvider> VulkanProvider::Create(const bool with_gpu_emula
+     }
+   }
+ 
++  VkPhysicalDeviceProperties chosen_properties;
++  ifn.vkGetPhysicalDeviceProperties(provider->vulkan_device_->physical_device(),
++                                    &chosen_properties);
++  REXLOG_INFO("Vulkan device: {}", chosen_properties.deviceName);
++
+   if (with_presentation) {
+     provider->ui_samplers_ = UISamplers::Create(provider->vulkan_device_.get());
+     if (!provider->ui_samplers_) {

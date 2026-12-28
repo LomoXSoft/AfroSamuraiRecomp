@@ -1,5 +1,24 @@
 # ReXGlue GPU plugin and runtime patches
 
+## zzzzzzzzzzzzzzzzzz-afro-gpu-choice.patch (runtime, BSD-3)
+
+Windows lists the card that drives the screen first, on most laptops the
+integrated one. The Direct3D 12 provider took that card. It now checks whether
+it shares system memory and, if so, moves to the first dedicated card in
+Windows' high performance order that can start Direct3D 12. The Vulkan provider
+tries dedicated cards before an integrated one. PCs with one card, or with a
+dedicated card listed first, keep the same card as before.
+
+`GpuPreference` for this executable in Windows' graphics settings is respected:
+power saving or a specific card turns the change off. So do `d3d12_adapter` and
+`vulkan_device`. The log names the card in use (`DXGI adapter` or `Vulkan
+device`). With more than one card, `afro gpu` lines say what Direct3D 12 found and
+whether it switched.
+
+To test the choice against made-up PCs, set `AFRO_PATCHED_SDK` to the patched
+SDK source directory and run `python checks/test_gpu_choice.py` in a developer
+prompt. It adds and removes one graphics settings entry for its own test program.
+
 ## zzzzzzzzzzzzzzzzz-afro-vulkan.patch (Windows GPU plugin and runtime, BSD-3)
 
 The Windows build enables both graphics backends. Vulkan loads the driver

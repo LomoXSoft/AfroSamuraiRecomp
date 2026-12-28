@@ -6,6 +6,10 @@ Newest first. Versions are in `app/VERSION`.
 - The RecompLauncher archive for Linux and Steam Deck is now named
   `AfroSamuraiRecomp-v<version>-Linux-Proton.tar.gz` (it was `Linux-x64`). The
   game inside is still the Windows version, running through Proton.
+- On laptops with two graphics cards the game now uses the dedicated one. It
+  could run on the integrated card before, as a player's log showed. A card
+  chosen for the game in Windows' graphics settings still wins. Not tested on a
+  laptop with two cards yet.
 
 ## 0.4.2 – Experimental Vulkan on Windows
 - Added a Graphics API selector to the Windows launcher and RecompLauncher.

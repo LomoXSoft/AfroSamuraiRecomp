@@ -753,6 +753,9 @@ the setup.
   start it with `Play.bat`, the setup's shortcut or RecompLauncher. Otherwise make sure `build_gpu_plugin.bat`
   ran after the last `build_win.bat` and printed `GPU PLUGIN + RUNTIME OK`, and update the GPU driver.
   As a fallback, try the ROV path: `tools\run_win.bat --render_target_path_d3d12=rov` (slower).
+- **Black screen or low FPS on a laptop with two graphics cards**: look for `DXGI adapter` in
+  `afro.log`. Up to v0.4.2 the game could run on the integrated card. In Windows, open
+  **Settings > System > Display > Graphics**, add `game\afrorecomp.exe` and choose **High performance**.
 - **No voices in cutscenes or no sound**: the patched `rexruntime.dll` is missing
   (run `build_gpu_plugin.bat` again). Check that Windows' default audio output is the device you expect.
 - **Game does not start / crashes**: look at the end of `<root>\afro.log`.
