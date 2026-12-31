@@ -2,7 +2,7 @@
 
 Newest first. Versions are in `app/VERSION`.
 
-## Unreleased
+## 0.4.3 – Keyboard and mouse input fixes
 - The game now picks up short mouse movements and quick keyboard or mouse
   taps mapped to A, B, X or Y between frames. These could be missed at low
   frame rates, making the camera or attacks feel unresponsive.
