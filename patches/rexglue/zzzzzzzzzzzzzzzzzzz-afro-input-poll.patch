@@ -1,0 +1,417 @@
+diff --git a/include/rex/input/input_system.h b/include/rex/input/input_system.h
+index 40ac2cf..db94ece 100644
+--- a/include/rex/input/input_system.h
++++ b/include/rex/input/input_system.h
+@@ -69,6 +69,7 @@ class InputSystem : public system::IInputSystem {
+   uint32_t GetLastUsedUser() const { return last_used_user_; }
+
+  private:
++  X_RESULT ReadState(uint32_t user_index, X_INPUT_STATE* out_state, bool guest);
+   using JoystickValue = std::pair<uint16_t, uint16_t>;
+   /// Re-enumerates every driver and notifies the assignment when the set
+   /// changed.
+@@ -89,7 +90,7 @@ class InputSystem : public system::IInputSystem {
+   // GetCapabilities, GetKeystroke...), and every call rebuilds devices_ and
+   // device_owners_. Unlocked, two threads clear and refill the same vectors of
+   // DeviceInfo (with std::string members) at once: heap corruption, seen with
+-  // mnk_mode. Recursive because GetState calls GetStateForUI.
++  // mnk_mode. Recursive because GetState and RemoveUIInputBlocker call ReadState.
+   std::recursive_mutex mutex_;
+
+   std::vector<std::unique_ptr<InputDriver>> drivers_;
+diff --git a/include/rex/input/mnk/afro_input.h b/include/rex/input/mnk/afro_input.h
+new file mode 100644
+index 0000000..980aff4
+--- /dev/null
++++ b/include/rex/input/mnk/afro_input.h
+@@ -0,0 +1,86 @@
++// Copyright (c) 2026 LomoXSoft. BSD 3-Clause.
++#pragma once
++
++#include <algorithm>
++#include <array>
++#include <chrono>
++#include <cstdint>
++#include <deque>
++
++namespace rex::input::mnk {
++
++// Called under the driver's state mutex. Only a guest state read advances
++// the sampling window. The options overlay checks buttons before every read.
++class AfroInput {
++ public:
++  using Clock = std::chrono::steady_clock;
++  using Time = Clock::time_point;
++  using Ms = std::chrono::milliseconds;
++
++  struct State {
++    double x = 0, y = 0;  // Pixels per second.
++    uint16_t pressed = 0;
++  };
++
++  void Move(float dx, float dy, Time now) {
++    if (dx == 0 && dy == 0) return;
++    if (motion_.size() == 4096) motion_.pop_front();
++    motion_.push_back({now, dx, dy});
++  }
++
++  // Keep a short face-button tap for one guest poll, never queue combos.
++  void Press(uint16_t mask, Time now) {
++    for (auto& tap : taps_) {
++      if (!tap.mask || tap.mask == mask) {
++        tap = {now, mask};
++        break;
++      }
++    }
++  }
++
++  State Read(Time now, Ms smoothing) {
++    State state;
++    for (auto& tap : taps_) {
++      if (now - tap.time <= kMaxGap) state.pressed |= tap.mask;
++      tap.mask = 0;
++    }
++
++    // Include all movement since the last poll even at low frame rates.
++    // Normalize by the same duration so a steady swipe keeps its speed.
++    // A longer user-selected smoothing window deliberately spans polls.
++    const auto elapsed = std::min(now - last_read_, Clock::duration(kMaxGap));
++    const auto window = std::max(elapsed, Clock::duration(smoothing));
++    last_read_ = now;
++    while (!motion_.empty() && now - motion_.front().time > window) motion_.pop_front();
++    for (const auto& m : motion_) {
++      state.x += m.dx;
++      state.y += m.dy;
++    }
++    const double seconds = std::chrono::duration<double>(window).count();
++    state.x /= seconds;
++    state.y /= seconds;
++    if (elapsed >= smoothing) motion_.clear();
++    return state;
++  }
++
++  void Reset(Time now) {
++    taps_ = {};
++    ResetMotion(now);
++  }
++
++  void ResetMotion(Time now) {
++    last_read_ = now;
++    motion_.clear();
++  }
++
++ private:
++  // Do not play back input from a loading stall.
++  static constexpr Ms kMaxGap{200};
++  struct Motion { Time time; float dx, dy; };
++  std::deque<Motion> motion_;
++  Time last_read_{};
++  struct Tap { Time time; uint16_t mask; };
++  std::array<Tap, 4> taps_{};  // A, B, X, Y
++};
++
++}  // namespace rex::input::mnk
+diff --git a/include/rex/input/mnk/mnk_input_driver.h b/include/rex/input/mnk/mnk_input_driver.h
+index dbe672f..3652002 100644
+--- a/include/rex/input/mnk/mnk_input_driver.h
++++ b/include/rex/input/mnk/mnk_input_driver.h
+@@ -11,6 +11,7 @@
+ #pragma once
+
+ #include <rex/input/input_driver.h>
++#include <rex/input/mnk/afro_input.h>
+ #include <rex/ui/window.h>
+ #include <rex/ui/window_listener.h>
+
+@@ -36,6 +37,8 @@ class MnkInputDriver final : public InputDriver,
+
+   void EnumerateDevices(std::vector<DeviceInfo>& out) override;
+   X_RESULT GetDeviceState(DeviceId id, X_INPUT_STATE* out_state) override;
++  enum class Poll { Guest, Peek, Blocked };
++  X_RESULT ReadState(DeviceId id, X_INPUT_STATE* out_state, Poll poll);
+   X_RESULT GetDeviceCapabilities(DeviceId id, uint32_t flags,
+                                  X_INPUT_CAPABILITIES* out_caps) override;
+   X_RESULT SetDeviceVibration(DeviceId id, X_INPUT_VIBRATION* vibration) override;
+@@ -70,7 +73,7 @@ class MnkInputDriver final : public InputDriver,
+   /// Re-evaluates every bind against the current key state and queues a
+   /// keystroke for each pad button that changed. Call with state_mutex_ held
+   /// after any key or mouse button moves.
+-  void RefreshBoundKeystrokesLocked();
++  void RefreshBoundKeystrokesLocked(bool key_down = false);
+
+   // Called from the guest thread. The rest of the capture path stays on the UI
+   // thread, since every Window call in it reaches SDL.
+@@ -89,11 +92,7 @@ class MnkInputDriver final : public InputDriver,
+   std::mutex state_mutex_;
+   bool key_down_[256] = {};
+
+-  // Mouse delta tracking. Fractional because relative motion arrives in
+-  // fractions of a pixel, and truncating each event drops slow movement.
+-  // Filled on the UI thread, drained on the guest thread, hence the lock.
+-  float mouse_dx_ = 0.0f;
+-  float mouse_dy_ = 0.0f;
++  AfroInput pending_;
+
+   // UI thread only.
+   int32_t prev_mouse_x_ = 0;
+diff --git a/src/input/input_system.cpp b/src/input/input_system.cpp
+index 573fd05..c7f9dff 100644
+--- a/src/input/input_system.cpp
++++ b/src/input/input_system.cpp
+@@ -422,7 +422,7 @@ X_RESULT InputSystem::GetState(uint32_t user_index, X_INPUT_STATE* out_state) {
+     return X_ERROR_SUCCESS;
+   }
+
+-  X_RESULT result = GetStateForUI(user_index, out_state);
++  X_RESULT result = ReadState(user_index, out_state, out_state != nullptr);
+
+   if (result == X_ERROR_SUCCESS && out_state && user_index < kMaxGuestUsers &&
+       consumed_buttons_[user_index] != 0) {
+@@ -436,6 +436,10 @@ X_RESULT InputSystem::GetState(uint32_t user_index, X_INPUT_STATE* out_state) {
+ }
+
+ X_RESULT InputSystem::GetStateForUI(uint32_t user_index, X_INPUT_STATE* out_state) {
++  return ReadState(user_index, out_state, false);
++}
++
++X_RESULT InputSystem::ReadState(uint32_t user_index, X_INPUT_STATE* out_state, bool guest) {
+   SCOPE_profile_cpu_f("hid");
+   std::lock_guard lock(mutex_);
+   if (!assignment_) {
+@@ -454,7 +458,14 @@ X_RESULT InputSystem::GetStateForUI(uint32_t user_index, X_INPUT_STATE* out_stat
+       continue;
+     }
+     X_INPUT_STATE state = {};
+-    if (driver->GetDeviceState(id, &state) != X_ERROR_SUCCESS) {
++    // The F1 shortcut polls even with the menu closed. Never drain pending
++    // mouse movement or taps here. A blocking dialog discards them on exit.
++    auto* keyboard = guest ? nullptr : dynamic_cast<mnk::MnkInputDriver*>(driver);
++    using Poll = mnk::MnkInputDriver::Poll;
++    const auto poll = ui_input_blockers_.load() ? Poll::Blocked : Poll::Peek;
++    const auto result = keyboard ? keyboard->ReadState(id, &state, poll)
++                                 : driver->GetDeviceState(id, &state);
++    if (result != X_ERROR_SUCCESS) {
+       continue;
+     }
+     active_devices_.Observe(user_index, id, state.gamepad);
+diff --git a/src/input/mnk/mnk_input_driver.cpp b/src/input/mnk/mnk_input_driver.cpp
+index 00ad705..fa6f596 100644
+--- a/src/input/mnk/mnk_input_driver.cpp
++++ b/src/input/mnk/mnk_input_driver.cpp
+@@ -22,7 +22,6 @@
+ #include <cmath>
+ #include <cstdlib>
+ #include <cstring>
+-#include <deque>
+ #include <string_view>
+
+ REXCVAR_DEFINE_BOOL(mnk_mode, false, "Input", "Enable keyboard/mouse controller emulation");
+@@ -36,8 +35,7 @@ REXCVAR_DEFINE_DOUBLE(afro_mouse_deadzone, 0.55, "Input",
+                       "skip the game's own stick dead zone (0 = off)")
+     .range(0.0, 0.9);
+ REXCVAR_DEFINE_INT32(afro_mouse_window_ms, 5, "Input",
+-                     "Mouse look: the stick follows the mouse speed averaged over this "
+-                     "many milliseconds, whatever the game's polling rate")
++                     "Minimum averaging window in milliseconds for mouse camera motion")
+     .range(1, 200);
+
+ // afro: action-game defaults (mouse attacks, Q block, E kick, R focus, Esc
+@@ -164,35 +162,12 @@ bool TokenPressed(const bool (&key_down)[256], std::string_view token, uint8_t l
+
+ std::atomic<bool> mouse_look_active{true};
+
+-// afro: mouse look. Upstream sends the pixels moved since the last poll, so
+-// the stick value depends on how often the game polls (uneven speed) and small
+-// moves stay inside the game's dead zone (slow start). Instead the stick
+-// follows the mouse speed over a short time window, and any movement starts
+-// just past the dead zone. Guarded by MnkInputDriver::state_mutex_.
+-struct AfroMouseSample {
+-  std::chrono::steady_clock::time_point t;
+-  float dx, dy;
+-};
+-std::deque<AfroMouseSample> afro_mouse_samples;
+-constexpr size_t kAfroMaxMouseSamples = 4096;
+-
+-void AfroMouseStick(int32_t& rx, int32_t& ry) {
+-  const auto now = std::chrono::steady_clock::now();
+-  const auto window = std::chrono::milliseconds(REXCVAR_GET(afro_mouse_window_ms));
+-  while (!afro_mouse_samples.empty() && now - afro_mouse_samples.front().t > window) {
+-    afro_mouse_samples.pop_front();
+-  }
+-  double sx = 0.0, sy = 0.0;
+-  for (const AfroMouseSample& s : afro_mouse_samples) {
+-    sx += s.dx;
+-    sy += s.dy;
+-  }
+-  const double secs = std::chrono::duration<double>(window).count();
++void AfroMouseStick(int32_t& rx, int32_t& ry, const AfroInput::State& input) {
+   // Pixels per second to stick fraction. Same speed as upstream at 60 polls a
+   // second: 200 stick units per pixel per poll.
+   constexpr double kScale = 200.0 / 60.0 / 32767.0;
+-  const double k = REXCVAR_GET(mnk_sensitivity) * kScale / secs;
+-  double fx = sx * k, fy = -sy * k;
++  const double k = REXCVAR_GET(mnk_sensitivity) * kScale;
++  double fx = input.x * k, fy = -input.y * k;
+   const double mag = std::hypot(fx, fy);
+   if (mag > 1e-6) {
+     const double dz = REXCVAR_GET(afro_mouse_deadzone);
+@@ -204,12 +179,6 @@ void AfroMouseStick(int32_t& rx, int32_t& ry) {
+   ry += static_cast<int32_t>(fy * 32767.0);
+ }
+
+-void AfroAddMouseSample(float dx, float dy) {
+-  if (dx == 0.0f && dy == 0.0f) return;
+-  afro_mouse_samples.push_back({std::chrono::steady_clock::now(), dx, dy});
+-  if (afro_mouse_samples.size() > kAfroMaxMouseSamples) afro_mouse_samples.pop_front();
+-}
+-
+ // afro: the keyboard becomes the button icon family while it is the device in
+ // use. A pad takes over as soon as it connects or a button is pressed on it.
+ constexpr int32_t kAfroFamilyKeyboard = 5;
+@@ -339,15 +308,16 @@ uint8_t VirtualKeyToHIDUsage(rex::ui::VirtualKey vk_enum) {
+ struct PadBind {
+   const std::string& keys;
+   VirtualKey pad_key;
++  uint16_t tap = 0;
+ };
+
+ // Rebuilt per call because the cvars are live-editable.
+ std::array<PadBind, 24> PadBinds() {
+   return {{
+-      {REXCVAR_GET(keybind_a), VirtualKey::kXInputPadA},
+-      {REXCVAR_GET(keybind_b), VirtualKey::kXInputPadB},
+-      {REXCVAR_GET(keybind_x), VirtualKey::kXInputPadX},
+-      {REXCVAR_GET(keybind_y), VirtualKey::kXInputPadY},
++      {REXCVAR_GET(keybind_a), VirtualKey::kXInputPadA, X_INPUT_GAMEPAD_A},
++      {REXCVAR_GET(keybind_b), VirtualKey::kXInputPadB, X_INPUT_GAMEPAD_B},
++      {REXCVAR_GET(keybind_x), VirtualKey::kXInputPadX, X_INPUT_GAMEPAD_X},
++      {REXCVAR_GET(keybind_y), VirtualKey::kXInputPadY, X_INPUT_GAMEPAD_Y},
+       {REXCVAR_GET(keybind_left_shoulder), VirtualKey::kXInputPadLShoulder},
+       {REXCVAR_GET(keybind_right_shoulder), VirtualKey::kXInputPadRShoulder},
+       {REXCVAR_GET(keybind_left_trigger), VirtualKey::kXInputPadLTrigger},
+@@ -503,6 +473,10 @@ X_RESULT MnkInputDriver::GetDeviceCapabilities(DeviceId id, uint32_t flags,
+ }
+
+ X_RESULT MnkInputDriver::GetDeviceState(DeviceId id, X_INPUT_STATE* out_state) {
++  return ReadState(id, out_state, out_state ? Poll::Guest : Poll::Peek);
++}
++
++X_RESULT MnkInputDriver::ReadState(DeviceId id, X_INPUT_STATE* out_state, Poll poll) {
+   if (!IsEnabled() || id != kMnkDevice) {
+     return X_ERROR_DEVICE_NOT_CONNECTED;
+   }
+@@ -541,6 +515,8 @@ X_RESULT MnkInputDriver::GetDeviceState(DeviceId id, X_INPUT_STATE* out_state) {
+   }
+
+   if (!is_active() || !has_focus_) {
++    std::lock_guard lock(state_mutex_);
++    pending_.Reset(AfroInput::Clock::now());
+     if (out_state) {
+       std::memset(out_state, 0, sizeof(*out_state));
+       out_state->packet_number = packet_number_;
+@@ -607,16 +583,16 @@ X_RESULT MnkInputDriver::GetDeviceState(DeviceId id, X_INPUT_STATE* out_state) {
+   if (IsBindPressed(key_down_, REXCVAR_GET(keybind_rstick_down)))
+     ry -= INT16_MAX;
+
+-  if (REXCVAR_GET(mnk_mouse) && IsMouseLookActive()) {
+-    AfroMouseStick(rx, ry);
+-  } else {
+-    afro_mouse_samples.clear();
++  const auto now = AfroInput::Clock::now();
++  if (poll == Poll::Blocked) {
++    pending_.Reset(now);
++  } else if (poll == Poll::Guest) {
++    const auto input = pending_.Read(now, AfroInput::Ms(REXCVAR_GET(afro_mouse_window_ms)));
++    buttons |= input.pressed;
++    if (REXCVAR_GET(mnk_mouse) && IsMouseLookActive()) {
++      AfroMouseStick(rx, ry, input);
++    }
+   }
+-  // Drained unconditionally: deltas keep accumulating in OnMouseMove while the
+-  // mouse is off, and toggling it on would otherwise dump the whole backlog
+-  // into one frame as a camera snap.
+-  mouse_dx_ = 0.0f;
+-  mouse_dy_ = 0.0f;
+
+   auto clamp16 = [](int32_t v) -> int16_t {
+     return static_cast<int16_t>(std::clamp(v, (int32_t)INT16_MIN, (int32_t)INT16_MAX));
+@@ -703,7 +679,7 @@ void MnkInputDriver::EnqueueRawKeystroke(const rex::ui::KeyEvent& e, bool down)
+   PushKeystroke(ks);
+ }
+
+-void MnkInputDriver::RefreshBoundKeystrokesLocked() {
++void MnkInputDriver::RefreshBoundKeystrokesLocked(bool key_down) {
+   const auto binds = PadBinds();
+   uint32_t pressed = 0;
+   for (size_t i = 0; i < binds.size(); i++) {
+@@ -722,6 +698,9 @@ void MnkInputDriver::RefreshBoundKeystrokesLocked() {
+   for (size_t i = 0; i < binds.size(); i++) {
+     const uint32_t bit = uint32_t(1) << i;
+     if (changed & bit) {
++      if (key_down && (pressed & bit) && binds[i].tap) {
++        pending_.Press(binds[i].tap, AfroInput::Clock::now());
++      }
+       EnqueueKeystroke(static_cast<uint16_t>(binds[i].pad_key), (pressed & bit) != 0);
+     }
+   }
+@@ -772,8 +751,7 @@ void MnkInputDriver::ApplyMouseCaptureFromUIThread() {
+   }
+   // Reset deltas to avoid a spike on capture start
+   std::lock_guard lock(state_mutex_);
+-  mouse_dx_ = 0.0f;
+-  mouse_dy_ = 0.0f;
++  pending_.ResetMotion(AfroInput::Clock::now());
+ }
+
+ void MnkInputDriver::ReleaseMouseCaptureFromUIThread(rex::ui::Window* window) {
+@@ -836,7 +814,7 @@ void MnkInputDriver::OnKeyDown(rex::ui::KeyEvent& e) {
+   uint16_t vk = static_cast<uint16_t>(e.virtual_key());
+   SetKeyState(vk, true);
+   const uint32_t afro_before = bound_pressed_;
+-  RefreshBoundKeystrokesLocked();
++  RefreshBoundKeystrokesLocked(true);
+   // afro: only keys bound to a pad button switch the icons (not Alt+Tab etc.).
+   if (bound_pressed_ & ~afro_before) {
+     AfroNoteKeyboard();
+@@ -892,7 +870,7 @@ void MnkInputDriver::OnMouseDown(rex::ui::MouseEvent& e) {
+       break;
+   }
+   const uint32_t afro_before = bound_pressed_;
+-  RefreshBoundKeystrokesLocked();
++  RefreshBoundKeystrokesLocked(true);
+   if (bound_pressed_ & ~afro_before) {
+     AfroNoteKeyboard();
+   }
+@@ -925,15 +903,13 @@ void MnkInputDriver::OnMouseMove(rex::ui::MouseEvent& e) {
+   int32_t y = e.y();
+   {
+     std::lock_guard lock(state_mutex_);
+-    if (relative_mouse_mode_) {
+-      // The pointer is locked, so the absolute position no longer moves.
+-      mouse_dx_ += e.dx();
+-      mouse_dy_ += e.dy();
+-      AfroAddMouseSample(float(e.dx()), float(e.dy()));
+-    } else {
+-      mouse_dx_ += float(x - prev_mouse_x_);
+-      mouse_dy_ += float(y - prev_mouse_y_);
+-      AfroAddMouseSample(float(x - prev_mouse_x_), float(y - prev_mouse_y_));
++    if (REXCVAR_GET(mnk_mouse) && IsMouseLookActive()) {
++      const auto now = AfroInput::Clock::now();
++      if (relative_mouse_mode_) {
++        pending_.Move(e.dx(), e.dy(), now);
++      } else {
++        pending_.Move(float(x - prev_mouse_x_), float(y - prev_mouse_y_), now);
++      }
+     }
+   }
+   prev_mouse_x_ = x;
+@@ -954,8 +930,7 @@ void MnkInputDriver::OnLostFocus(rex::ui::UISetupEvent&) {
+     std::memset(key_down_, 0, sizeof(key_down_));
+     // Releases landing on another window never arrive here as key-ups.
+     RefreshBoundKeystrokesLocked();
+-    mouse_dx_ = 0.0f;
+-    mouse_dy_ = 0.0f;
++    pending_.Reset(AfroInput::Clock::now());
+   }
+   if (attached_window_) {
+     ReleaseMouseCaptureFromUIThread(attached_window_);

@@ -492,7 +492,7 @@
       "id": "mouse_smoothing",
       "label": "Mouse smoothing",
       "group": "Controls",
-      "help": "Milliseconds of mouse movement averaged for the camera.",
+      "help": "The camera uses all movement since the last frame. Increase this to smooth motion across multiple frames.",
       "slider": {
         "key": "mouse_smoothing_ms",
         "min": 1,

@@ -1,5 +1,33 @@
 # ReXGlue GPU plugin and runtime patches
 
+## zzzzzzzzzzzzzzzzzzz-afro-input-poll.patch (runtime, BSD-3)
+
+The keyboard and mouse driver used to discard motion older than the smoothing
+setting (5 ms by default). At 24 FPS the game reads the pad about every 42 ms.
+The driver now averages over at least the elapsed time between game reads.
+Longer smoothing settings still work. A keyboard or mouse press mapped to A,
+B, X or Y stays available for one read even if released between frames.
+Multiple taps of the same button in a single frame count as one press.
+
+The overlay checks for the menu shortcut every frame. That check and controller
+connection queries leave the pending input alone. Focus loss and closing a
+blocking dialog discard it. Input older than 200 ms expires to avoid replay
+after a stall. Physical gamepads still use their original drivers.
+
+Run the input regression from a Windows developer prompt after building the
+patched SDK. It needs no game files. Use the same headers and runtime build.
+
+```bat
+set "SDK=..\rexglue-sdk"
+set "BIN=%SDK%\out\win-amd64\Release"
+clang-cl /std:c++latest /O2 /MD /EHsc /DNOMINMAX /DWIN32_LEAN_AND_MEAN ^
+  /I"%SDK%\include" /I"%SDK%\out\build\win-amd64\include" ^
+  /I"%SDK%\thirdparty\fmt\include" /I"%SDK%\thirdparty\simde" ^
+  /I"%SDK%\thirdparty\spdlog\include" checks\test_input_poll.cpp ^
+  /Fo"%BIN%\test_input_poll.obj" /Fe"%BIN%\test_input_poll.exe" /link "%BIN%\rexruntime.lib"
+"%BIN%\test_input_poll.exe"
+```
+
 ## zzzzzzzzzzzzzzzzzz-afro-gpu-choice.patch (runtime, BSD-3)
 
 Windows lists the card that drives the screen first, on most laptops the

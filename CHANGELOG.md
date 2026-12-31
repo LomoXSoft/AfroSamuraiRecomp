@@ -3,6 +3,9 @@
 Newest first. Versions are in `app/VERSION`.
 
 ## Unreleased
+- The game now picks up short mouse movements and quick keyboard or mouse
+  taps mapped to A, B, X or Y between frames. These could be missed at low
+  frame rates, making the camera or attacks feel unresponsive.
 - The RecompLauncher archive for Linux and Steam Deck is now named
   `AfroSamuraiRecomp-v<version>-Linux-Proton.tar.gz` (it was `Linux-x64`). The
   game inside is still the Windows version, running through Proton.
